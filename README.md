@@ -77,6 +77,6 @@ On macOS, Cmd works in place of Ctrl.
 
 `.github/workflows/pages.yml` publishes the editor to GitHub Pages on every push to `main` or
 `master`, and it can also be run by hand from the Actions tab. The workflow copies `mermaid.html`
-to `index.html` and deploys it.
+to `index.html` and deploys it along with `favicon.png` and `icon.png`.
 
 One-time setup: in the repository's **Settings → Pages**, set **Source** to **GitHub Actions**.

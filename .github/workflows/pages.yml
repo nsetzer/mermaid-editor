@@ -32,6 +32,7 @@ jobs:
           mkdir -p _site
           cp mermaid.html _site/index.html
           cp mermaid.html _site/mermaid.html
+          cp favicon.png icon.png _site/
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5
