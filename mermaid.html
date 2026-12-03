@@ -1,0 +1,2631 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mermaid Flowchart Editor</title>
+<style>
+:root {
+	--bg: #1e1f22; --panel: #2b2d31; --fg: #e6e6e6; --muted: #9aa0a6; --accent: #4c8bf5;
+	--left: 34%; --tabs: 160px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+#app { display: grid; grid-template-columns: var(--tabs) var(--left) 6px 1fr; grid-template-rows: auto 1fr auto; height: 100vh; }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid #000; }
+header h1 { font-size: 14px; margin: 0 12px 0 0; font-weight: 600; }
+header .sep, #canvasToolbar .sep { width: 1px; height: 22px; background: #444; margin: 0 6px; }
+header .spacer { flex: 1; }
+#canvasCol { grid-row: 2; grid-column: 4; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#canvasToolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 5px 8px; background: #26282c; border-bottom: 1px solid #000; }
+button { background: #3a3d44; color: var(--fg); border: 1px solid #555; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
+button:hover { background: #474a52; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .4; cursor: default; }
+label { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid #555; background: none; cursor: pointer; }
+input[type=color]:disabled { opacity: .3; cursor: default; }
+.swatches { display: inline-flex; gap: 3px; }
+.swatch { width: 16px; height: 16px; border-radius: 3px; border: 1px solid #0006; cursor: pointer; }
+#projects { grid-row: 2; grid-column: 1; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid #000; }
+#btnProjNew { margin: 6px; }
+#projList { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+.ptab { display: flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 13px; cursor: pointer; border-left: 3px solid transparent; color: var(--muted); }
+.ptab:hover { background: #33363c; }
+.ptab.on { background: #18191c; color: var(--fg); border-left-color: var(--accent); }
+.ptab .pname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ptab .pdel { visibility: hidden; padding: 0 5px; line-height: 16px; font-size: 12px; background: none; border: 0; color: var(--muted); }
+.ptab:hover .pdel { visibility: visible; }
+.ptab .pdel:hover { color: #ff7b72; }
+.ptab input { flex: 1; min-width: 0; font: inherit; background: #111; color: var(--fg); border: 1px solid var(--accent); border-radius: 3px; padding: 1px 3px; }
+#editorWrap { grid-row: 2; grid-column: 2; display: flex; min-width: 0; }
+#editor { flex: 1; resize: none; border: 0; outline: 0; padding: 10px; background: #18191c; color: #dcdcdc;
+	font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4; white-space: pre; }
+#splitter { grid-row: 2; grid-column: 3; cursor: col-resize; background: #111; }
+#splitter:hover { background: var(--accent); }
+#canvasWrap { flex: 1; position: relative; overflow: hidden; min-width: 0; min-height: 0;
+	--edge: #333; --edge-w: 1.5px; --label-bg: #f4f4f8; --label-border: #ccc; --slide: #9aa0a6; --dot: #d6d6e0;
+	background-color: #fbfbfd;
+	background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 20px 20px; }
+#canvasWrap.dark { --edge: #f4f4f4; --edge-w: 2px; --label-bg: #2b2d31; --label-border: #70757d; --slide: #7d838c; --dot: #34373d;
+	background-color: #16171a; }
+.edge { stroke: var(--edge); stroke-width: var(--edge-w); }
+.edge.thick { stroke-width: calc(var(--edge-w) + 2px); }
+#canvas marker path, #canvas marker circle { fill: var(--edge); }
+#m-cross path { fill: none; stroke: var(--edge); }
+.edge.sel { stroke: var(--accent); }
+.ehit { fill: none; stroke: transparent; stroke-width: 12px; pointer-events: stroke; cursor: pointer; }
+.elabel-bg { fill: var(--label-bg); stroke: var(--label-border); }
+.elabel-bg[data-edge] { cursor: pointer; }
+.elabel-bg.sel { stroke: var(--accent); stroke-width: 2px; }
+#selToolbar { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
+	padding: 4px 8px; background: #26282cee; border-bottom: 1px solid #000; }
+#selToolbar[hidden], #selToolbar .tgroup[hidden] { display: none; }
+#selToolbar .tgroup { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#selToolbar .tlabel { font-size: 12px; color: var(--muted); margin-right: 2px; }
+button.shapebtn, button.iconbtn { padding: 2px 4px; line-height: 0; }
+button.shapebtn.on, button.iconbtn.on { background: var(--accent); border-color: var(--accent); }
+.edge.invisible { stroke-opacity: .3; stroke-dasharray: 2 4; }
+.edge.invisible.sel { stroke-opacity: .9; }
+.grip { fill: #fff; stroke: var(--accent); stroke-width: 1px; visibility: hidden; cursor: crosshair; }
+.node:hover .grip, #canvas.linking .grip { visibility: visible; }
+.ehandle { fill: var(--accent); stroke: #fff; stroke-width: 1.5px; cursor: move; }
+.lpreview { fill: none; stroke: var(--accent); stroke-width: 2px; stroke-dasharray: 5 4; pointer-events: none; }
+.grip-hl { fill: var(--accent); pointer-events: none; }
+.grip-hl-text { fill: var(--accent); font: 11px system-ui, sans-serif; pointer-events: none; }
+.elabel text { fill: var(--edge); }
+.slide { stroke: var(--slide); }
+#canvasWrap.nogrid { background-image: none; }
+#canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+#canvas.panning { cursor: grabbing; }
+#canvas.space { cursor: grab; }
+#marquee { fill: rgba(76, 139, 245, .12); stroke: #4c8bf5; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
+.node { cursor: grab; }
+.node.sel .shape { stroke: var(--accent) !important; stroke-width: 3px !important; }
+.hint { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: #888; pointer-events: none; background: #fffc; padding: 2px 6px; border-radius: 4px; }
+footer { grid-column: 1 / -1; padding: 4px 10px; font-size: 12px; background: var(--panel); color: var(--muted); border-top: 1px solid #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+footer .err { color: #ff7b72; }
+#labelEdit { position: absolute; z-index: 5; resize: none; overflow: hidden; text-align: center; padding: 4px;
+	font-family: system-ui, sans-serif; line-height: 1.3; color: #222; background: #fff;
+	border: 2px solid var(--accent); border-radius: 4px; outline: none; box-shadow: 0 2px 10px #0003; }
+#modal { position: fixed; inset: 0; background: #000a; display: none; align-items: center; justify-content: center; z-index: 10; }
+#modal.open { display: flex; }
+#modal .box { background: var(--panel); width: min(900px, 92vw); height: min(640px, 86vh); border-radius: 8px; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+#modal textarea { flex: 1; resize: none; background: #18191c; color: #dcdcdc; border: 1px solid #444; padding: 8px; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; }
+#modal .row, #pngModal .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+#pngModal { position: fixed; inset: 0; background: #000a; display: none; align-items: center; justify-content: center; z-index: 10; }
+#pngModal.open { display: flex; }
+#pngModal .box { background: var(--panel); width: min(1100px, 94vw); height: min(760px, 90vh); border-radius: 8px; display: flex; flex-direction: column; padding: 12px; gap: 8px; }
+#pngPreview { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; border: 1px solid #444; border-radius: 4px;
+	background-color: #fff; background-image: linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%),
+	linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%);
+	background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; }
+#pngPreview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+#pngModal .info { font-size: 12px; color: var(--muted); margin-right: auto; }
+</style>
+</head>
+<body>
+<div id="app">
+	<header>
+		<h1>Mermaid Flowchart Editor</h1>
+		<span class="spacer"></span>
+		<button id="btnDark" title="Dark canvas: dark background, light text, high-contrast arrows">Dark mode</button>
+		<button id="btnOpen">Open…</button>
+		<input type="file" id="fileIn" accept=".mmd,.md,.txt,.mermaid" hidden>
+		<button id="btnExport" class="primary">Export</button>
+		<button id="btnExportPng" title="Render the chart as a PNG image">Export PNG</button>
+	</header>
+	<nav id="projects">
+		<button id="btnProjNew" title="New project">+ New project</button>
+		<div id="projList"></div>
+	</nav>
+	<div id="editorWrap"><textarea id="editor" spellcheck="false"></textarea></div>
+	<div id="splitter"></div>
+	<div id="canvasCol">
+	<div id="canvasToolbar">
+		<button id="btnFit" title="Fit chart to view">Fit</button>
+		<button id="btnRelayout" title="Unpin selected nodes (or all if nothing is selected) and auto-layout them; selected lines go back to automatic end points">Auto-layout</button>
+		<button id="btnSlide" title="Google Slides default page, 960 × 540 px (10 × 5.625 in at 96 PPI) at 0,0">Hide slide</button>
+		<button id="btnGrid" title="Show or hide the background dot grid">Hide grid</button>
+		<label title="Snap dragged nodes to a 10 px grid"><input type="checkbox" id="snap" checked> Snap</label>
+		<span class="sep"></span>
+		<label>Fill <input type="color" id="cFill"></label>
+		<label>Text <input type="color" id="cText"></label>
+		<span class="swatches" id="swatches"></span>
+		<button id="btnClearStyle" title="Reset colors of selected nodes">Default colors</button>
+	</div>
+	<div id="canvasWrap">
+		<!-- selection toolbar: floats over the canvas so showing it does not shift the chart -->
+		<div id="selToolbar" hidden>
+			<span class="tgroup" id="grpShape" hidden><span class="tlabel">Shape</span></span>
+			<span class="tgroup" id="grpLine" hidden>
+				<span class="tlabel">Line</span>
+				<span id="lineKinds" class="tgroup"></span>
+				<span id="lineEnds" class="tgroup">
+					<button id="arrStart" title="Marker at the start of the selected lines; click to cycle: none, arrow, dot, cross">Start —</button>
+					<button id="arrEnd" title="Marker at the end of the selected lines; click to cycle: none, arrow, dot, cross">End —</button>
+				</span>
+				<label title="Draw the selected lines as smooth curves instead of straight lines (only lines attached to grips curve)"><input type="checkbox" id="lineSmooth"> Smooth</label>
+			</span>
+		</div>
+		<svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+			<defs>
+				<marker id="m-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+					<path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+				<marker id="m-circle" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+					<circle cx="5" cy="5" r="4" fill="#333"/></marker>
+				<marker id="m-cross" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+					<path d="M1,1 L9,9 M9,1 L1,9" stroke="#333" stroke-width="2"/></marker>
+			</defs>
+			<g id="viewport"></g>
+			<rect id="marquee" visibility="hidden"/>
+		</svg>
+	</div>
+	</div>
+	<footer id="status"></footer>
+</div>
+
+<div id="pngModal">
+	<div class="box">
+		<div style="font-size:13px;color:var(--muted)">Right-click the image to save or copy it.</div>
+		<div id="pngPreview"><img id="pngImg" alt="chart PNG preview"></div>
+		<div class="row">
+			<span class="info" id="pngInfo"></span>
+			<button id="btnPngBg" title="Cycle the background: light theme, dark theme, transparent">Background: Light</button>
+			<button id="btnPngArea" title="Crop to the chart, or to the 960 × 540 slide">Area: Chart</button>
+			<button id="btnPngDownload" class="primary">Download PNG</button>
+			<button id="btnPngClose">Close</button>
+		</div>
+	</div>
+</div>
+
+<div id="modal">
+	<div class="box">
+		<div style="font-size:13px;color:var(--muted)">Mermaid text with layout comments (<code>%% @node …</code>, <code>%% @edge …</code>). Mermaid ignores them; this editor restores positions from them. Colors are mermaid <code>style</code> lines.</div>
+		<textarea id="exportText" readonly spellcheck="false"></textarea>
+		<div class="row">
+			<button id="btnToEditor" title="Replace the editor text with this export">Put in editor</button>
+			<button id="btnCopy">Copy</button>
+			<button id="btnDownload" class="primary">Download .mmd</button>
+			<button id="btnClose">Close</button>
+		</div>
+	</div>
+</div>
+
+<script>
+'use strict';
+
+// ---------------------------------------------------------------------------------------------
+// constants
+// ---------------------------------------------------------------------------------------------
+const SVGNS = 'http://www.w3.org/2000/svg';
+const STORE_KEY = 'mermaid-flow-editor-v2';
+// Colors are stored as their light-mode value; dark mode draws them through colorThemed()
+// Outlines are not stored: every shape's outline is derived from its fill (colorDarken)
+const DEFAULT_STYLE = { fill: '#ececff', color: '#333333' };
+const PALETTE = ['#ececff', '#fff2cc', '#d9ead3', '#cfe2f3', '#f4cccc', '#fce5cd', '#ead1dc', '#ffffff', '#434343'];
+const FONT = '14px system-ui, sans-serif';
+const LINE_H = 18;
+const RANK_GAP = 70;
+const NODE_GAP = 40;
+// Google Slides default page: 10 x 5.625 in (16:9) at 96 PPI, drawn with its corner at 0,0
+const SLIDE_W = 960;
+const SLIDE_H = 540;
+const SAMPLE = `flowchart TD
+    start([Start]) --> fix{GNSS fix?}
+    fix -->|yes| gate[Fix gate]
+    fix -->|no| sleep[(Sleep)]
+    gate -- accept --> fence[[Fence]]
+    gate -.->|reject| ble>BLE status]
+    fence ==> done((Done))
+    ble --> done
+    sleep --> start
+`;
+
+// Node shape syntax: opener, closer, internal shape name. Longer openers win; among equal openers
+// the nearest closer wins (so "[/a\\]" is a trapezoid, not a lean-right running to a later "/]").
+const SHAPES = [
+	['(((', ')))', 'dcircle'],
+	['((', '))', 'circle'],
+	['([', '])', 'stadium'],
+	['[[', ']]', 'subroutine'],
+	['[(', ')]', 'cylinder'],
+	['{{', '}}', 'hexagon'],
+	['[/', '/]', 'lean_r'],
+	['[\\', '\\]', 'lean_l'],
+	['[/', '\\]', 'trapezoid'],
+	['[\\', '/]', 'trapezoid_alt'],
+	['>', ']', 'asym'],
+	['{', '}', 'diamond'],
+	['(', ')', 'round'],
+	['[', ']', 'rect'],
+];
+
+// ---------------------------------------------------------------------------------------------
+// state
+// ---------------------------------------------------------------------------------------------
+// pos: pinned (user-dragged) node positions by node id. Keyed on the mermaid node id, so they
+// survive edits to labels, shapes and edges, and are kept for ids that temporarily disappear while
+// typing. Node colors live in the mermaid text as `style <id> fill:…,color:…` lines.
+// edges: non-default line data by edge key "from>to#k" (k-th edge from->to in the text):
+// { g: [fromGrip, toGrip] (null = automatic end point), a: [startArrow, endArrow] (0/1) }.
+const state = { text: SAMPLE, pos: {}, edges: {}, view: null, layoutSig: '', showSlide: true, showGrid: true };
+let graph = { dir: 'TD', nodes: new Map(), edges: [], errors: [], layoutNodes: [], layoutView: null, layoutSig: '',
+	styles: {}, styleProps: {} };
+let positions = {};   // final center position of every node (pinned or auto)
+let sizes = {};       // node id -> {w, h}
+let edgeMid = [];     // edge index -> label anchor point, from the last render
+let edgeEnds = [];    // edge index -> { p0, p1 } drawn end points, from the last render
+const selected = new Set();
+const selEdges = new Set();   // indices into graph.edges; cleared whenever the text changes
+
+const $ = (s) => document.querySelector(s);
+const editor = $('#editor');
+const svg = $('#canvas');
+const viewport = $('#viewport');
+const measureCtx = document.createElement('canvas').getContext('2d');
+measureCtx.font = FONT;
+
+// ---------------------------------------------------------------------------------------------
+// parser
+// ---------------------------------------------------------------------------------------------
+const LAYOUT_LINE_RE = /^\s*%%\s*(@(node|view|edge)\b|---- (mermaid\.html layout|layout|end layout))/;
+
+function cleanLabel(t) {
+	t = t.trim();
+	if (t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') t = t.slice(1, -1);
+	if (t.length >= 2 && t[0] === '`' && t[t.length - 1] === '`') t = t.slice(1, -1);
+	return t.replace(/<br\s*\/?>/gi, '\n').replace(/#quot;/g, '"').replace(/#amp;/g, '&')
+		.replace(/#lt;/g, '<').replace(/#gt;/g, '>').replace(/#124;/g, '|');
+}
+
+// Any CSS color -> '#rrggbb', or null if it is not an opaque color
+function colorNorm(v) {
+	v = v.trim();
+	const m = /^#([0-9a-f]{3})$/i.exec(v);
+	if (m) return '#' + [...m[1]].map((c) => c + c).join('').toLowerCase();
+	if (/^#[0-9a-f]{6}$/i.test(v)) return v.toLowerCase();
+	const probe = '#010203';
+	measureCtx.fillStyle = probe;
+	measureCtx.fillStyle = v;
+	const out = measureCtx.fillStyle;
+	return /^#[0-9a-f]{6}$/.test(out) && out !== probe ? out : null;
+}
+
+// Split on ';' outside double quotes; each piece is trimmed, with its offset in the line
+function splitStatements(line) {
+	const out = [];
+	let start = 0, inQuote = false;
+	const push = (a, b) => {
+		const raw = line.slice(a, b);
+		const lead = raw.length - raw.trimStart().length;
+		const text = raw.trim();
+		if (text) out.push({ text, start: a + lead });
+	};
+	for (let i = 0; i < line.length; i++) {
+		if (line[i] === '"') inQuote = !inQuote;
+		if (line[i] === ';' && !inQuote) { push(start, i); start = i + 1; }
+	}
+	push(start, line.length);
+	return out;
+}
+
+// Start-of-link character -> marker drawn at the start: <-->, o--o, x--x
+const TAIL_MARK = { '<': '>', o: 'o', x: 'x' };
+// Marker codes used by the toolbar and @edge lines: 0 none, 1 arrow, 2 dot, 3 cross
+const CODE_MARK = ['', '>', 'o', 'x'];
+
+function linkKind(body, head, tail) {
+	return {
+		dotted: body.includes('.'),
+		thick: body.includes('='),
+		invisible: body === '~~~',
+		head: head,   // '>', 'o', 'x' or ''
+		tail: tail,   // same marker as head when the link starts with '<'
+	};
+}
+
+// Parse one statement s, which starts at absolute offset base in the source. Node and link source
+// spans are recorded in g.stmts so the source can be rewritten (delete node, edit label).
+function parseStatement(s, g, base) {
+	let p = 0;
+	const groups = [], links = [];
+	// ok is set once the whole statement parsed; edges of a broken statement are drawn but not edited
+	const stmt = { start: base, end: base + s.length, groups, links, ok: false };
+	const ws = () => { while (p < s.length && /\s/.test(s[p])) p++; };
+
+	const node = () => {
+		const m = /^[\p{L}\p{N}_]+/u.exec(s.slice(p));
+		if (!m) return null;
+		const id = m[0];
+		const tok = { id, start: base + p, idEnd: base + p + id.length, shaped: false };
+		p += id.length;
+
+		const rest = s.slice(p);
+		let best = null;
+		for (const [open, close, name] of SHAPES) {
+			if (!rest.startsWith(open)) continue;
+			if (best && open.length < best.open.length) continue;
+			const start = open.length;
+			let end;
+			if (rest[start] === '"') {
+				const q = rest.indexOf('"', start + 1);
+				if (q < 0) continue;
+				end = rest.indexOf(close, q + 1);
+				if (end < 0 || rest.slice(q + 1, end).trim()) continue;
+			} else {
+				end = rest.indexOf(close, start);
+			}
+			if (end < 0) continue;
+			if (!best || open.length > best.open.length || end < best.end) {
+				best = { open, close, name, end, text: rest.slice(start, end) };
+			}
+		}
+
+		let n = g.nodes.get(id);
+		if (!n) {
+			n = { id, label: id, shape: 'rect', order: g.nodes.size };
+			g.nodes.set(id, n);
+		}
+		if (best) {
+			n.shape = best.name;
+			n.label = cleanLabel(best.text);
+			tok.shaped = true;
+			tok.textStart = base + p + best.open.length;
+			tok.textEnd = base + p + best.end;
+			p += best.end + best.close.length;
+			tok.shapeEnd = base + p;
+		}
+		const cls = /^:::[\w-]+/.exec(s.slice(p));
+		if (cls) p += cls[0].length;
+		tok.end = base + p;
+		return tok;
+	};
+
+	const group = () => {
+		const ids = [];
+		for (;;) {
+			ws();
+			const tok = node();
+			if (!tok) throw new Error(`expected a node id at "${s.slice(p, p + 20)}"`);
+			ids.push(tok);
+			ws();
+			if (s[p] === '&') { p++; continue; }
+			return ids;
+		}
+	};
+
+	const link = () => {
+		ws();
+		const linkStart = base + p;
+		const r = s.slice(p);
+		// text on the link: A -- text --> B, A -. text .-> B, A == text ==> B
+		let m = /^([<ox]?)(--|==|-\.)\s+(.+?)\s+(-{2,}|={2,}|\.-+)([>xo]?)(?=\s|$|[\p{L}\p{N}_])/u.exec(r);
+		if (m) {
+			p += m[0].length;
+			const head = m[5];
+			links.push({ start: linkStart, end: base + p });
+			// the same link without its text: "-- t -->" is "-->", "-. t .->" is "-.->"
+			const arrow = m[1] + (m[2] === '-.' ? '-' : '') + m[4] + head;
+			return { label: cleanLabel(m[3]), arrow, ...linkKind(m[2] + m[4], head, TAIL_MARK[m[1]] || '') };
+		}
+		// plain link, optional |label|
+		m = /^([<ox]?)(~~~|-\.+-|-{2,}|={2,})([>xo]?)/.exec(r);
+		if (!m) return null;
+		p += m[0].length;
+		const arrowEnd = base + p;
+		ws();
+		let label = '';
+		const pl = /^\|([^|]*)\|/.exec(s.slice(p));
+		if (pl) { label = cleanLabel(pl[1]); p += pl[0].length; }
+		links.push({ start: linkStart, end: pl ? base + p : arrowEnd });
+		const head = m[3];
+		return { label, arrow: m[0], ...linkKind(m[2], head, TAIL_MARK[m[1]] || '') };
+	};
+
+	let from = group();
+	groups.push(from);
+	for (;;) {
+		ws();
+		if (p >= s.length) break;
+		const l = link();
+		if (!l) throw new Error(`expected a link at "${s.slice(p, p + 20)}"`);
+		const to = group();
+		groups.push(to);
+		// stmt/li/ai/bi locate the edge in the source: link li, from-token ai, to-token bi
+		const li = links.length - 1;
+		from.forEach((a, ai) => to.forEach((b, bi) => g.edges.push({ from: a.id, to: b.id, ...l, stmt, li, ai, bi })));
+		from = to;
+	}
+	stmt.ok = true;
+	g.stmts.push(stmt);
+}
+
+function parseMermaid(src) {
+	const g = { dir: 'TD', nodes: new Map(), edges: [], errors: [], layoutNodes: [], layoutView: null, layoutSig: '',
+		stmts: [], auxStmts: [], styles: {}, styleProps: {}, layoutEdges: [] };
+	const sig = [];
+	let header = false;
+	let lineStart = 0;
+	src.split('\n').forEach((raw, i) => {
+		const base = lineStart;
+		lineStart += raw.length + 1;
+		const t = raw.trim();
+		if (!t) return;
+		if (t.startsWith('%%')) {
+			let m = /^%%\s*@node\s+(\S+)\s+(\{.*\})\s*$/.exec(t);
+			if (m) {
+				try { g.layoutNodes.push({ id: m[1], ...JSON.parse(m[2]) }); sig.push(t); }
+				catch (e) { g.errors.push(`line ${i + 1}: bad @node JSON`); }
+				return;
+			}
+			// %% @edge from[@grip] to[@grip] [startArrow endArrow [smooth]]
+			m = /^%%\s*@edge\s+([\p{L}\p{N}_]+)(?:@(\d+))?\s+([\p{L}\p{N}_]+)(?:@(\d+))?(?:\s+([0-3])\s+([0-3])(?:\s+([01]))?)?\s*$/u.exec(t);
+			if (m) {
+				g.layoutEdges.push({ from: m[1], to: m[3], g: [m[2] ? +m[2] : null, m[4] ? +m[4] : null],
+					a: m[5] ? [+m[5], +m[6]] : null, s: m[7] ? +m[7] : 0 });
+				sig.push(t);
+				return;
+			}
+			if (/^%%\s*@edge\b/.test(t)) { g.errors.push(`line ${i + 1}: bad @edge, expected "%% @edge a@0 b@4 0 1 0"`); return; }
+			m = /^%%\s*@view\s+(\{.*\})\s*$/.exec(t);
+			if (m) {
+				try { g.layoutView = JSON.parse(m[1]); sig.push(t); }
+				catch (e) { g.errors.push(`line ${i + 1}: bad @view JSON`); }
+			}
+			return;
+		}
+		if (!header) {
+			header = true;
+			const m = /^(flowchart|graph)\b\s*(TB|TD|BT|LR|RL)?\s*;?\s*$/i.exec(t);
+			if (m) {
+				g.dir = (m[2] || 'TD').toUpperCase();
+				if (g.dir === 'TB') g.dir = 'TD';
+				return;
+			}
+			g.errors.push(`line ${i + 1}: expected "flowchart TD|LR|BT|RL" header`);
+		}
+		for (const { text: st, start } of splitStatements(raw)) {
+			// subgraph boxes and mermaid styling are not drawn; nodes inside subgraphs still are.
+			// style/class/click statements name node ids, so keep their spans for node delete.
+			if (/^(style|class|click)\s/.test(st)) {
+				const aux = { start: base + start, end: base + start + st.length, text: st };
+				// style <id> k:v,k:v - later lines override earlier ones, like mermaid
+				const sm = /^style\s+(\S+)\s+(.+)$/.exec(st);
+				if (sm) {
+					aux.styleId = sm[1];
+					const props = g.styleProps[sm[1]] || (g.styleProps[sm[1]] = new Map());
+					for (const kv of sm[2].split(',')) {
+						const c = kv.indexOf(':');
+						if (c > 0) props.set(kv.slice(0, c).trim(), kv.slice(c + 1).trim());
+					}
+				}
+				g.auxStmts.push(aux);
+				continue;
+			}
+			if (st === 'end' || /^(subgraph|classDef|linkStyle|direction)\b/.test(st)) continue;
+			try { parseStatement(st, g, base + start); } catch (e) { g.errors.push(`line ${i + 1}: ${e.message}`); }
+		}
+	});
+	g.layoutSig = sig.join('\n');
+	const cnt = {};
+	for (const e of g.edges) {
+		const pair = `${e.from}>${e.to}`;
+		cnt[pair] = cnt[pair] || 0;
+		e.key = `${pair}#${cnt[pair]++}`;
+	}
+	for (const [id, props] of Object.entries(g.styleProps)) {
+		const st = {};
+		for (const k of ['fill', 'color', 'stroke']) {
+			const c = props.has(k) && colorNorm(props.get(k));
+			if (c) st[k] = c;
+		}
+		g.styles[id] = st;
+	}
+	return g;
+}
+
+// ---------------------------------------------------------------------------------------------
+// source rewriting (canvas edits write back to the mermaid text)
+// ---------------------------------------------------------------------------------------------
+const DEL = '\u0000';
+
+// Apply [start, end) -> text replacements, last first so earlier offsets stay valid
+function spliceAll(src, edits) {
+	edits.sort((a, b) => b.start - a.start);
+	for (const e of edits) src = src.slice(0, e.start) + e.text + src.slice(e.end);
+	return src;
+}
+
+function lineIndent(src, pos) {
+	const ls = src.lastIndexOf('\n', pos - 1) + 1;
+	return /^[ \t]*/.exec(src.slice(ls))[0];
+}
+
+// Drop lines emptied by a delete (only DEL markers, ';' and whitespace left) and tidy the rest
+function cleanDeleted(src) {
+	return src.split('\n').flatMap((line) => {
+		if (!line.includes(DEL)) return [line];
+		const indent = /^[ \t]*/.exec(line)[0];
+		const body = line.replace(/\u0000/g, '').replace(/;\s*(?=;)/g, '').replace(/^\s*;\s*/, '').replace(/\s*;\s*$/, '').trim();
+		return body ? [indent + body] : [];
+	}).join('\n');
+}
+
+// Quote labels so any text round-trips through the mermaid parser
+function encodeLabel(label) {
+	return '"' + label.replace(/"/g, '#quot;').replace(/\n/g, '<br>') + '"';
+}
+
+// Remove nodes and every link touching them. A chain through a deleted node is split into the parts
+// before and after it; a node left on its own is kept only if it carries its shape/label definition
+// or is not mentioned anywhere else (so deleting a neighbour never deletes it).
+function deleteNodesFromSource(src, ids) {
+	const g = parseMermaid(src);
+	const del = new Set(ids);
+	const touched = [];
+	const referenced = new Set();
+
+	for (const st of g.stmts) {
+		if (!st.groups.some((gr) => gr.some((t) => del.has(t.id)))) {
+			st.groups.flat().forEach((t) => referenced.add(t.id));
+			continue;
+		}
+		const segs = [];
+		let cur = null;
+		st.groups.forEach((gr, i) => {
+			const keep = gr.filter((t) => !del.has(t.id));
+			if (!keep.length) { if (cur) segs.push(cur); cur = null; return; }
+			if (cur) cur.parts.push(src.slice(st.links[i - 1].start, st.links[i - 1].end).trim());
+			else cur = { parts: [], groups: 0, toks: [] };
+			cur.parts.push(keep.map((t) => src.slice(t.start, t.end)).join(' & '));
+			cur.groups++;
+			cur.toks.push(...keep);
+		});
+		if (cur) segs.push(cur);
+		segs.filter((sg) => sg.groups > 1).forEach((sg) => sg.toks.forEach((t) => referenced.add(t.id)));
+		touched.push({ st, segs });
+	}
+
+	const edits = [];
+	for (const { st, segs } of touched) {
+		const out = [];
+		for (const sg of segs) {
+			if (sg.groups > 1) { out.push(sg.parts.join(' ')); continue; }
+			const keep = sg.toks.filter((t) => t.shaped || !referenced.has(t.id));
+			keep.forEach((t) => referenced.add(t.id));
+			if (keep.length) out.push(keep.map((t) => src.slice(t.start, t.end)).join(' & '));
+		}
+		const text = out.length ? out.join('\n' + lineIndent(src, st.start)) : DEL;
+		edits.push({ start: st.start, end: st.end, text });
+	}
+
+	for (const a of g.auxStmts) {
+		let m = /^(style|click)\s+(\S+)/.exec(a.text);
+		if (m && del.has(m[2])) { edits.push({ start: a.start, end: a.end, text: DEL }); continue; }
+		m = /^class\s+(\S+)\s+(.+)$/.exec(a.text);
+		if (m) {
+			const kept = m[1].split(',').filter((id) => !del.has(id));
+			if (kept.length !== m[1].split(',').length) {
+				edits.push({ start: a.start, end: a.end, text: kept.length ? `class ${kept.join(',')} ${m[2]}` : DEL });
+			}
+		}
+	}
+
+	src = spliceAll(src, edits);
+	// drop the deleted nodes' layout comments too
+	src = src.split('\n').filter((l) => {
+		const m = /^\s*%%\s*@node\s+(\S+)/.exec(l);
+		return !(m && del.has(m[1]));
+	}).join('\n');
+	return cleanDeleted(src);
+}
+
+// Set a node's text: rewrite its last shape definition, or add [text] to its first mention
+function setLabelInSource(src, id, label) {
+	const g = parseMermaid(src);
+	const toks = g.stmts.flatMap((st) => st.groups.flat()).filter((t) => t.id === id);
+	if (!toks.length) return src;
+	const shaped = toks.filter((t) => t.shaped);
+	const enc = encodeLabel(label);
+	if (shaped.length) {
+		const t = shaped[shaped.length - 1];
+		return spliceAll(src, [{ start: t.textStart, end: t.textEnd, text: enc }]);
+	}
+	return spliceAll(src, [{ start: toks[0].idEnd, end: toks[0].idEnd, text: `[${enc}]` }]);
+}
+
+// Set a node's shape: rewrite the brackets of its last shape definition, or add one to its first
+// mention. Quoted or plain label text is kept as written; anything else is re-quoted, since it may
+// hold characters that close the new brackets.
+function shapeSetInSource(src, id, shape) {
+	const g = parseMermaid(src);
+	const toks = g.stmts.flatMap((st) => st.groups.flat()).filter((t) => t.id === id);
+	const sh = SHAPES.find((x) => x[2] === shape);
+	if (!toks.length || !sh) return src;
+	const [open, close] = sh;
+	const enc = encodeLabel(g.nodes.get(id).label);
+	const shaped = toks.filter((t) => t.shaped);
+	if (!shaped.length) return spliceAll(src, [{ start: toks[0].idEnd, end: toks[0].idEnd, text: open + enc + close }]);
+	const t = shaped[shaped.length - 1];
+	const raw = src.slice(t.textStart, t.textEnd).trim();
+	const text = /^"[^"]*"$/.test(raw) || /^[\p{L}\p{N} _.,:?!'-]+$/u.test(raw) ? raw : enc;
+	return spliceAll(src, [{ start: t.idEnd, end: t.shapeEnd, text: open + text + close }]);
+}
+
+// Edge labels stay bare when that is safe inside |…|, else quoted with mermaid entity codes
+function edgeLabelEncode(label) {
+	if (/^[\p{L}\p{N} _.,:?!'\/-]*$/u.test(label)) return label;
+	return '"' + label.replace(/"/g, '#quot;').replace(/\|/g, '#124;').replace(/\n/g, '<br>') + '"';
+}
+
+function edgeLinkText(arrow, label) {
+	return arrow + (label ? `|${edgeLabelEncode(label)}|` : '');
+}
+
+// Set the text of edge i (an index into parseMermaid(src).edges). The text belongs to the link, so
+// in "A & B --> C" it changes both edges.
+function edgeLabelSetInSource(src, i, label) {
+	const e = parseMermaid(src).edges[i];
+	if (!e || !e.stmt.ok) return src;
+	const l = e.stmt.links[e.li];
+	return spliceAll(src, [{ start: l.start, end: l.end, text: edgeLinkText(e.arrow, label) }]);
+}
+
+// Mermaid's link kinds: solid ---, dotted -.-, thick ===, invisible ~~~
+function edgeKind(e) {
+	return e.invisible ? 'invisible' : e.dotted ? 'dotted' : e.thick ? 'thick' : 'solid';
+}
+
+// Link text for a kind with start marker tail and end marker head, each '>', 'o', 'x' or '' for none.
+// Mermaid draws a start marker only with the same end marker, so callers pass tail only then.
+function linkArrow(kind, tail, head) {
+	if (kind === 'invisible') return '~~~';
+	const lt = { '>': '<', o: 'o', x: 'x' }[tail] || '';
+	if (kind === 'dotted') return lt + '-.-' + head;
+	if (kind === 'thick') return lt + (head ? '==' + head : '===');
+	return lt + (head ? '--' + head : '---');
+}
+
+// Rewrite the links of edges idx (indices into parseMermaid(src).edges) with change.kind,
+// change.tail and/or change.head, keeping their labels. A link shared by several edges ("A & B --> C") changes once.
+// An invisible link made visible gets an arrow head.
+function edgesLinkSetInSource(src, idx, change) {
+	const g = parseMermaid(src);
+	const seen = new Set(), edits = [];
+	for (const i of idx) {
+		const e = g.edges[i];
+		if (!e || !e.stmt.ok) continue;
+		const l = e.stmt.links[e.li];
+		if (seen.has(l.start)) continue;
+		seen.add(l.start);
+		const kind = change.kind || edgeKind(e);
+		const head = change.head ?? (e.invisible ? '>' : e.head);
+		const tail = change.tail ?? e.tail;
+		edits.push({ start: l.start, end: l.end, text: edgeLinkText(linkArrow(kind, tail, head), e.label) });
+	}
+	return spliceAll(src, edits);
+}
+
+// Remove edges (indices into parseMermaid(src).edges). A chain is split at each link that loses an
+// edge; the link's remaining edges are written out as "x --> y & z" lines. A node left on its own is
+// kept only if it carries its shape/label definition or is not mentioned anywhere else.
+function edgesDeleteFromSource(src, idx) {
+	const g = parseMermaid(src);
+	const cut = new Map();   // stmt -> Map(link index -> Set('ai,bi'))
+	for (const i of idx) {
+		const e = g.edges[i];
+		if (!e || !e.stmt.ok) continue;
+		if (!cut.has(e.stmt)) cut.set(e.stmt, new Map());
+		const links = cut.get(e.stmt);
+		if (!links.has(e.li)) links.set(e.li, new Set());
+		links.get(e.li).add(`${e.ai},${e.bi}`);
+	}
+	if (!cut.size) return src;
+
+	const tokText = (t) => src.slice(t.start, t.end);
+	const referenced = new Set();
+	for (const st of g.stmts) if (!cut.has(st)) st.groups.flat().forEach((t) => referenced.add(t.id));
+
+	const plans = [];
+	for (const [st, links] of cut) {
+		// chain segments: runs of groups joined by links that lose no edge
+		const segs = [];
+		let s = 0;
+		st.links.forEach((l, li) => { if (links.has(li)) { segs.push([s, li]); s = li + 1; } });
+		segs.push([s, st.groups.length - 1]);
+		const used = new Set();   // tokens written out; the first use keeps the token's shape text
+		for (const [a, b] of segs) if (b > a) st.groups.slice(a, b + 1).flat().forEach((t) => used.add(t));
+		const name = (t) => {
+			if (used.has(t)) return t.id;
+			used.add(t);
+			return tokText(t);
+		};
+		const out = [];
+		for (const [a, b] of segs) {
+			if (b > a) out.push(src.slice(st.groups[a][0].start, st.groups[b].at(-1).end));
+			const gone = links.get(b);
+			if (!gone) continue;
+			const l = st.links[b];
+			const ltext = src.slice(l.start, l.end).trim();
+			st.groups[b].forEach((x, ai) => {
+				const ys = st.groups[b + 1].filter((y, bi) => !gone.has(`${ai},${bi}`));
+				if (ys.length) out.push(`${name(x)} ${ltext} ${ys.map(name).join(' & ')}`);
+			});
+		}
+		used.forEach((t) => referenced.add(t.id));
+		plans.push({ st, out, orphans: st.groups.flat().filter((t) => !used.has(t)) });
+	}
+
+	const edits = [];
+	for (const { st, out, orphans } of plans) {
+		const keep = [];
+		for (const t of orphans) {
+			if (t.shaped || !referenced.has(t.id)) { keep.push(t); referenced.add(t.id); }
+		}
+		out.push(...keep.map(tokText));
+		edits.push({ start: st.start, end: st.end, text: out.length ? out.join('\n' + lineIndent(src, st.start)) : DEL });
+	}
+	return cleanDeleted(spliceAll(src, edits));
+}
+
+// Insert lines after the last statement (before the layout comments), indented like the body
+function sourceAppend(src, lines) {
+	if (!lines.length) return src;
+	const all = src.split('\n');
+	let last = -1;
+	all.forEach((l, i) => { if (l.trim() && !LAYOUT_LINE_RE.test(l)) last = i; });
+	const ind = /\n([ \t]+)\S/.exec(src);
+	const indent = ind ? ind[1] : '    ';
+	all.splice(last + 1, 0, ...lines.map((l) => indent + l));
+	return all.join('\n');
+}
+
+// Set or clear style props of nodes. changes: { fill, color } -> '#rrggbb', or null to clear.
+// Default colors are dropped rather than written; a style line left empty is removed.
+function stylesSetInSource(src, ids, changes) {
+	const g = parseMermaid(src);
+	const edits = [], add = [];
+	for (const id of ids) {
+		const stmts = g.auxStmts.filter((a) => a.styleId === id);
+		const props = new Map(g.styleProps[id] || []);
+		for (const k in changes) {
+			const v = changes[k];
+			if (!v || v.toLowerCase() === DEFAULT_STYLE[k]) props.delete(k); else props.set(k, v);
+		}
+		const line = props.size ? `style ${id} ${[...props].map(([k, v]) => `${k}:${v}`).join(',')}` : null;
+		if (!stmts.length) { if (line) add.push(line); continue; }
+		stmts.forEach((a, i) => edits.push({ start: a.start, end: a.end, text: i === stmts.length - 1 && line ? line : DEL }));
+	}
+	return sourceAppend(cleanDeleted(spliceAll(src, edits)), add);
+}
+
+// Older versions kept colors in localStorage and in the @node comments. Move them to style lines.
+function legacyColorsMigrate(src, colors) {
+	src = src.split('\n').map((l) => {
+		const m = /^(\s*%%\s*@node\s+\S+\s+)(\{.*\})\s*$/.exec(l);
+		if (!m) return l;
+		try {
+			const o = JSON.parse(m[2]);
+			delete o.fill; delete o.color; delete o.stroke;
+			return m[1] + JSON.stringify(o);
+		} catch (e) { return l; }
+	}).join('\n');
+	const nodes = parseMermaid(src).nodes;
+	for (const id in colors) {
+		if (!nodes.has(id)) continue;
+		const ch = {};
+		for (const k of ['fill', 'color']) if (typeof colors[id][k] === 'string') ch[k] = colors[id][k];
+		src = stylesSetInSource(src, [id], ch);
+	}
+	return src;
+}
+
+// ---------------------------------------------------------------------------------------------
+// layout
+// ---------------------------------------------------------------------------------------------
+function textWidth(label) {
+	return Math.max(...label.split('\n').map((l) => measureCtx.measureText(l).width), 0);
+}
+
+function nodeSize(n) {
+	const tw = textWidth(n.label);
+	const th = n.label.split('\n').length * LINE_H;
+	switch (n.shape) {
+	case 'circle': { const d = Math.max(tw, th) + 28; return { w: d, h: d }; }
+	case 'dcircle': { const d = Math.max(tw, th) + 40; return { w: d, h: d }; }
+	case 'diamond': { const d = tw + th + 24; return { w: d, h: d }; }
+	case 'stadium': return { w: tw + th + 32, h: th + 20 };
+	case 'hexagon': return { w: tw + th + 32, h: th + 22 };
+	case 'cylinder': return { w: Math.max(tw + 30, 60), h: th + 38 };
+	case 'lean_r': case 'lean_l': case 'trapezoid': case 'trapezoid_alt': case 'asym':
+		return { w: Math.max(tw + 52, 70), h: th + 22 };
+	case 'subroutine': return { w: Math.max(tw + 46, 60), h: th + 22 };
+	default: return { w: Math.max(tw + 32, 50), h: th + 22 };
+	}
+}
+
+// Layered (Sugiyama-style) auto layout: break cycles, longest-path ranks, barycenter ordering,
+// then coordinates that pull each node toward its upstream neighbours.
+function autoLayout(g) {
+	const ids = [...g.nodes.keys()];
+	const vertical = g.dir === 'TD' || g.dir === 'BT';
+	const adj = {};
+	ids.forEach((id) => { adj[id] = []; });
+	const edges = g.edges.filter((e) => e.from !== e.to);
+	edges.forEach((e) => adj[e.from].push(e.to));
+
+	// break cycles with a DFS; back edges are ignored for ranking
+	const mark = {}, dag = [];
+	const dfs = (u) => {
+		mark[u] = 1;
+		for (const v of adj[u]) {
+			if (mark[v] === 1) continue;
+			dag.push([u, v]);
+			if (!mark[v]) dfs(v);
+		}
+		mark[u] = 2;
+	};
+	ids.forEach((id) => { if (!mark[id]) dfs(id); });
+
+	// longest-path ranks
+	const indeg = {}, out = {}, rank = {};
+	ids.forEach((id) => { indeg[id] = 0; out[id] = []; rank[id] = 0; });
+	const seen = new Set();
+	for (const [u, v] of dag) {
+		const k = u + '\u0000' + v;
+		if (seen.has(k)) continue;
+		seen.add(k);
+		out[u].push(v);
+		indeg[v]++;
+	}
+	const queue = ids.filter((id) => indeg[id] === 0);
+	while (queue.length) {
+		const u = queue.shift();
+		for (const v of out[u]) {
+			rank[v] = Math.max(rank[v], rank[u] + 1);
+			if (--indeg[v] === 0) queue.push(v);
+		}
+	}
+
+	const maxRank = Math.max(0, ...ids.map((id) => rank[id]));
+	const layers = Array.from({ length: maxRank + 1 }, () => []);
+	ids.forEach((id) => layers[rank[id]].push(id));
+
+	// neighbours in adjacent layers, any edge direction
+	const nb = {};
+	ids.forEach((id) => { nb[id] = []; });
+	for (const e of edges) { nb[e.from].push(e.to); nb[e.to].push(e.from); }
+
+	const idx = {};
+	const reindex = () => layers.forEach((L) => L.forEach((id, i) => { idx[id] = i; }));
+	reindex();
+	for (let it = 0; it < 8; it++) {
+		const down = it % 2 === 0;
+		const order = down ? [...layers.keys()].slice(1) : [...layers.keys()].reverse().slice(1);
+		for (const r of order) {
+			const ref = down ? r - 1 : r + 1;
+			const bary = {};
+			for (const id of layers[r]) {
+				const ns = nb[id].filter((v) => rank[v] === ref);
+				bary[id] = ns.length ? ns.reduce((a, v) => a + idx[v], 0) / ns.length : idx[id];
+			}
+			layers[r].sort((a, b) => bary[a] - bary[b] || idx[a] - idx[b]);
+			layers[r].forEach((id, i) => { idx[id] = i; });
+		}
+	}
+
+	// coordinates along the rank (main) axis and across it (cross axis)
+	const main = {}, cross = {};
+	const mainSize = (id) => (vertical ? sizes[id].h : sizes[id].w);
+	const crossSize = (id) => (vertical ? sizes[id].w : sizes[id].h);
+	let m = 0;
+	layers.forEach((L) => {
+		const thick = Math.max(0, ...L.map(mainSize));
+		L.forEach((id) => { main[id] = m + thick / 2; });
+		m += thick + RANK_GAP;
+	});
+	const packLayer = (L, want) => {
+		// keep order and spacing, then shift the layer so it sits on its wanted positions on average
+		let c = 0;
+		L.forEach((id, i) => {
+			const half = crossSize(id) / 2;
+			if (i === 0) c = want[id];
+			else c = Math.max(want[id], c + crossSize(L[i - 1]) / 2 + NODE_GAP + half);
+			cross[id] = c;
+		});
+		const shift = L.reduce((a, id) => a + (want[id] - cross[id]), 0) / (L.length || 1);
+		L.forEach((id) => { cross[id] += shift; });
+	};
+	layers.forEach((L) => {
+		const want = {};
+		let c = 0;
+		L.forEach((id) => { want[id] = c + crossSize(id) / 2; c += crossSize(id) + NODE_GAP; });
+		L.forEach((id) => { want[id] -= (c - NODE_GAP) / 2; });
+		packLayer(L, want);
+	});
+	for (let pass = 0; pass < 3; pass++) {
+		layers.forEach((L, r) => {
+			if (r === 0) return;
+			const want = {};
+			for (const id of L) {
+				const ns = nb[id].filter((v) => rank[v] < r);
+				want[id] = ns.length ? ns.reduce((a, v) => a + cross[v], 0) / ns.length : cross[id];
+			}
+			packLayer(L, want);
+		});
+	}
+
+	const res = {};
+	for (const id of ids) {
+		let x, y;
+		if (vertical) { x = cross[id]; y = main[id]; } else { x = main[id]; y = cross[id]; }
+		if (g.dir === 'BT') y = -y;
+		if (g.dir === 'RL') x = -x;
+		res[id] = { x, y };
+	}
+	return res;
+}
+
+function computePositions() {
+	sizes = {};
+	for (const n of graph.nodes.values()) sizes[n.id] = nodeSize(n);
+	const auto = autoLayout(graph);
+	positions = {};
+	for (const id of graph.nodes.keys()) positions[id] = state.pos[id] ? { ...state.pos[id] } : auto[id];
+}
+
+// ---------------------------------------------------------------------------------------------
+// rendering
+// ---------------------------------------------------------------------------------------------
+function el(tag, attrs, parent) {
+	const e = document.createElementNS(SVGNS, tag);
+	for (const k in attrs) e.setAttribute(k, attrs[k]);
+	if (parent) parent.appendChild(e);
+	return e;
+}
+
+function defaultStyle() {
+	return DEFAULT_STYLE;
+}
+
+function hexToHsl(hex) {
+	const n = parseInt(hex.slice(1), 16);
+	const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+	const max = Math.max(r, g, b), min = Math.min(r, g, b);
+	let h = 0, s = 0;
+	const l = (max + min) / 2;
+	if (max !== min) {
+		const d = max - min;
+		s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+		h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+		h /= 6;
+	}
+	return { h, s, l };
+}
+
+function hslToHex({ h, s, l }) {
+	const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+	const ch = (t) => {
+		t = ((t % 1) + 1) % 1;
+		const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+		return Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0');
+	};
+	return '#' + ch(h + 1 / 3) + ch(h) + ch(h - 1 / 3);
+}
+
+// Same hue, darker: used as the border for a chosen fill
+function colorDarken(hex, amount = 0.35) {
+	const c = hexToHsl(hex);
+	// pastels have near-full HSL saturation; cap it so the border reads as a darker shade, not neon
+	return hslToHex({ h: c.h, s: Math.min(c.s, 0.6), l: Math.max(0, c.l - amount) });
+}
+
+// Dark-mode lightness map: same hue, lightness flipped and compressed into 0.16..0.96, so a pastel
+// fill becomes a deep shade of the same color, dark text turns light, and a fill's darker border
+// becomes a lighter one. DARK_L_INV is its inverse, for colors picked while in dark mode.
+const DARK_L = (l) => 0.16 + 0.8 * (1 - l);
+const DARK_L_INV = (l) => Math.min(1, Math.max(0, 1 - (l - 0.16) / 0.8));
+
+// Stored (light) color -> color to draw in the current mode
+function colorThemed(hex) {
+	if (!state.dark) return hex;
+	const c = hexToHsl(hex);
+	return hslToHex({ h: c.h, s: c.s, l: DARK_L(c.l) });
+}
+
+// Color picked in the current mode -> stored (light) color
+function colorStored(hex) {
+	if (!state.dark) return hex;
+	const c = hexToHsl(hex);
+	return hslToHex({ h: c.h, s: c.s, l: DARK_L_INV(c.l) });
+}
+
+function styleThemed(st) {
+	return { fill: colorThemed(st.fill), stroke: colorThemed(st.stroke), color: colorThemed(st.color) };
+}
+
+// Fill/text from the node's style line; the outline is the style's stroke or derived from the fill
+function styleOf(id) {
+	const st = { ...defaultStyle(), ...(graph.styles[id] || {}) };
+	return { fill: st.fill, stroke: st.stroke || colorDarken(st.fill), color: st.color };
+}
+
+// Vertices of the polygon shapes, clockwise from the top-left one (the top one for a diamond)
+function polyVerts(shape, w, h) {
+	const hw = w / 2, hh = h / 2;
+	const k = Math.min(h / 2, w / 4);
+	switch (shape) {
+	case 'diamond': return [[0, -hh], [hw, 0], [0, hh], [-hw, 0]];
+	case 'hexagon': return [[-hw + k, -hh], [hw - k, -hh], [hw, 0], [hw - k, hh], [-hw + k, hh], [-hw, 0]];
+	case 'lean_r': return [[-hw + k, -hh], [hw, -hh], [hw - k, hh], [-hw, hh]];
+	case 'lean_l': return [[-hw, -hh], [hw - k, -hh], [hw, hh], [-hw + k, hh]];
+	case 'trapezoid': return [[-hw + k, -hh], [hw - k, -hh], [hw, hh], [-hw, hh]];
+	case 'trapezoid_alt': return [[-hw, -hh], [hw, -hh], [hw - k, hh], [-hw + k, hh]];
+	case 'asym': return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh], [-hw + k, 0]];
+	default: return null;
+	}
+}
+
+// The outline as clockwise sides, starting at the top-left vertex. Each side maps t in [0, 1] to a
+// point on it with the outward unit normal. Circles have four quarter arcs between the diagonal
+// points; stadiums two straight sides and two half circles; boxy shapes use their bounding box.
+function shapeSides(shape, w, h) {
+	const hw = w / 2, hh = h / 2;
+	const line = (a, b) => {
+		const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+		return (t) => ({ x: a[0] + dx * t, y: a[1] + dy * t, nx: dy / len, ny: -dx / len });
+	};
+	const arc = (cx, cy, r, a0, a1) => (t) => {
+		const a = a0 + (a1 - a0) * t;
+		return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), nx: Math.cos(a), ny: Math.sin(a) };
+	};
+	if (shape === 'circle' || shape === 'dcircle') {
+		return [0, 1, 2, 3].map((i) => arc(0, 0, hw, (2 * i - 3) * Math.PI / 4, (2 * i - 1) * Math.PI / 4));
+	}
+	if (shape === 'stadium') {
+		const r = Math.min(hw, hh);
+		return [line([-hw + r, -hh], [hw - r, -hh]), arc(hw - r, 0, r, -Math.PI / 2, Math.PI / 2),
+			line([hw - r, hh], [-hw + r, hh]), arc(-hw + r, 0, r, Math.PI / 2, 3 * Math.PI / 2)];
+	}
+	const v = polyVerts(shape, w, h) || [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+	return v.map((a, i) => line(a, v[(i + 1) % v.length]));
+}
+
+// Grip points relative to the node center: per side its start vertex, then 25%, 50% and 75% along
+// it, so a shape with n sides has n + 3n grips, numbered from 0 at the top-left vertex
+function gripPoints(n, s) {
+	const sides = shapeSides(n.shape, s.w, s.h);
+	const out = [];
+	sides.forEach((f, i) => {
+		for (const t of [0, 0.25, 0.5, 0.75]) {
+			const p = f(t);
+			if (t === 0) {
+				// a vertex points between the normals of its two sides
+				const q = sides[(i + sides.length - 1) % sides.length](1);
+				const len = Math.hypot(p.nx + q.nx, p.ny + q.ny) || 1;
+				p.nx = (p.nx + q.nx) / len;
+				p.ny = (p.ny + q.ny) / len;
+			}
+			out.push(p);
+		}
+	});
+	return out;
+}
+
+// Grip k of node id in world coordinates, or null when there is no such grip
+function gripWorld(id, k) {
+	const n = graph.nodes.get(id);
+	if (!n || !positions[id]) return null;
+	const gp = gripPoints(n, sizes[id])[k];
+	if (!gp) return null;
+	const c = positions[id];
+	return { x: c.x + gp.x, y: c.y + gp.y, nx: gp.nx, ny: gp.ny };
+}
+
+// The grip nearest to world point w: any grip of a node under w, or one within 16 screen px
+function gripNearest(w) {
+	let best = null;
+	for (const n of graph.nodes.values()) {
+		const c = positions[n.id], s = sizes[n.id];
+		const inside = Math.abs(w.x - c.x) <= s.w / 2 + 4 && Math.abs(w.y - c.y) <= s.h / 2 + 4;
+		gripPoints(n, s).forEach((gp, k) => {
+			const x = c.x + gp.x, y = c.y + gp.y, d = Math.hypot(x - w.x, y - w.y);
+			if ((inside || d * state.view.zoom < 16) && (!best || d < best.d)) best = { id: n.id, k, x, y, d };
+		});
+	}
+	return best;
+}
+
+function drawShape(n, w, h, st, parent) {
+	const a = { class: 'shape', fill: st.fill, stroke: st.stroke, 'stroke-width': 1.5 };
+	const hw = w / 2, hh = h / 2;
+	const pv = polyVerts(n.shape, w, h);
+	if (pv) return el('polygon', { ...a, points: pv.map((p) => p.join(',')).join(' ') }, parent);
+	switch (n.shape) {
+	case 'round': return el('rect', { ...a, x: -hw, y: -hh, width: w, height: h, rx: 8 }, parent);
+	case 'stadium': return el('rect', { ...a, x: -hw, y: -hh, width: w, height: h, rx: hh }, parent);
+	case 'circle': return el('circle', { ...a, r: hw }, parent);
+	case 'dcircle':
+		el('circle', { ...a, r: hw }, parent);
+		return el('circle', { ...a, class: '', r: hw - 5 }, parent);
+	case 'subroutine':
+		el('rect', { ...a, x: -hw, y: -hh, width: w, height: h }, parent);
+		el('line', { x1: -hw + 8, y1: -hh, x2: -hw + 8, y2: hh, stroke: st.stroke, 'stroke-width': 1.5 }, parent);
+		return el('line', { x1: hw - 8, y1: -hh, x2: hw - 8, y2: hh, stroke: st.stroke, 'stroke-width': 1.5 }, parent);
+	case 'cylinder': {
+		const ry = 8;
+		el('path', { ...a, d: `M${-hw},${-hh + ry} a${hw},${ry} 0 0 1 ${w},0 v${h - 2 * ry} a${hw},${ry} 0 0 1 ${-w},0 Z` }, parent);
+		return el('path', { fill: 'none', stroke: st.stroke, 'stroke-width': 1.5, d: `M${-hw},${-hh + ry} a${hw},${ry} 0 0 0 ${w},0` }, parent);
+	}
+	default: return el('rect', { ...a, x: -hw, y: -hh, width: w, height: h }, parent);
+	}
+}
+
+function drawText(label, color, x, y, parent, weight) {
+	const lines = label.split('\n');
+	const t = el('text', { x, y, fill: color, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+		'font-family': 'system-ui, sans-serif', 'font-size': 14, 'pointer-events': 'none' }, parent);
+	if (weight) t.setAttribute('font-weight', weight);
+	lines.forEach((line, i) => {
+		const ts = el('tspan', { x, y: y + (i - (lines.length - 1) / 2) * LINE_H }, t);
+		ts.textContent = line;
+	});
+	return t;
+}
+
+// Point on the node outline in the direction of (tx, ty)
+function boundary(id, tx, ty) {
+	const c = positions[id], s = sizes[id], n = graph.nodes.get(id);
+	const dx = tx - c.x, dy = ty - c.y;
+	if (!dx && !dy) return { x: c.x, y: c.y };
+	let t;
+	if (n.shape === 'circle' || n.shape === 'dcircle') t = (s.w / 2) / Math.hypot(dx, dy);
+	else if (n.shape === 'diamond') t = 1 / (Math.abs(dx) / (s.w / 2) + Math.abs(dy) / (s.h / 2));
+	else t = 1 / Math.max(Math.abs(dx) / (s.w / 2), Math.abs(dy) / (s.h / 2));
+	return { x: c.x + dx * t, y: c.y + dy * t };
+}
+
+const MARKERS = { '>': 'url(#m-arrow)', o: 'url(#m-circle)', x: 'url(#m-cross)' };
+
+// Markers the mermaid link itself draws, as codes: [start, end]
+function edgeArrowsDefault(e) {
+	return [CODE_MARK.indexOf(e.tail), CODE_MARK.indexOf(e.head)];
+}
+
+// Line data of edge e with defaults filled in. s: 0 straight (mermaid's look), 1 smooth curve.
+function edgeLayout(e) {
+	const l = state.edges[e.key] || {};
+	return { g: l.g || [null, null], a: l.a || edgeArrowsDefault(e), s: l.s || 0 };
+}
+
+// Store line data for an edge key, keeping only what differs from the defaults
+function edgeLayoutPut(key, defA, { g, a, s }) {
+	const out = {};
+	if (g && (g[0] != null || g[1] != null)) out.g = [g[0] ?? null, g[1] ?? null];
+	if (a && (a[0] !== defA[0] || a[1] !== defA[1])) out.a = [a[0], a[1]];
+	if (s) out.s = 1;
+	if (Object.keys(out).length) state.edges[key] = out; else delete state.edges[key];
+}
+
+// Re-key line data before edges leave the text: the removed edges (indices into graph.edges, plus
+// every edge of a deleted node) lose theirs, and later parallel edges move up one occurrence
+function edgeLayoutRemap(removed, deletedNodes = new Set()) {
+	const gone = new Set(removed);
+	graph.edges.forEach((e, i) => { if (deletedNodes.has(e.from) || deletedNodes.has(e.to)) gone.add(i); });
+	const next = { ...state.edges };
+	for (const e of graph.edges) delete next[e.key];
+	const cnt = {};
+	graph.edges.forEach((e, i) => {
+		if (gone.has(i)) return;
+		const pair = `${e.from}>${e.to}`;
+		cnt[pair] = cnt[pair] || 0;
+		const key = `${pair}#${cnt[pair]++}`;
+		if (state.edges[e.key]) next[key] = state.edges[e.key];
+	});
+	state.edges = next;
+}
+
+function drawEdges(parent) {
+	// parallel edges between the same pair are fanned out on curves
+	const groups = {};
+	graph.edges.forEach((e, i) => {
+		const k = [e.from, e.to].sort().join('\u0000');
+		(groups[k] = groups[k] || []).push(i);
+	});
+	const labels = el('g', { class: 'elabel' }, null);
+	const handles = [];
+	edgeMid = [];
+	edgeEnds = [];
+	graph.edges.forEach((e, i) => {
+		const sel = selEdges.has(i);
+		const lay = edgeLayout(e);
+		// invisible links (~~~) are drawn faintly so they can be selected; PNG export leaves them out
+		const attrs = { fill: 'none', class: 'edge' + (e.thick ? ' thick' : '') + (e.invisible ? ' invisible' : '') + (sel ? ' sel' : '') };
+		if (e.dotted) attrs['stroke-dasharray'] = '4 4';
+		if (lay.a[1] && !e.invisible) attrs['marker-end'] = MARKERS[CODE_MARK[lay.a[1]]];
+		if (lay.a[0] && !e.invisible) attrs['marker-start'] = MARKERS[CODE_MARK[lay.a[0]]];
+		let ga = lay.g[0] != null ? gripWorld(e.from, lay.g[0]) : null;
+		let gb = lay.g[1] != null ? gripWorld(e.to, lay.g[1]) : null;
+		// a loop with one grip set: put the other end one side further round
+		if (e.from === e.to && !ga !== !gb) {
+			const cnt = gripPoints(graph.nodes.get(e.from), sizes[e.from]).length;
+			if (ga) gb = gripWorld(e.to, (lay.g[0] + 4) % cnt); else ga = gripWorld(e.from, (lay.g[1] + cnt - 4) % cnt);
+		}
+		let d, lx, ly, p0, p1;
+		if (ga || gb) {
+			// an automatic end sits on the outline, aimed at the other end
+			p0 = ga || boundary(e.from, gb.x, gb.y);
+			p1 = gb || boundary(e.to, ga.x, ga.y);
+			if (lay.s || e.from === e.to) {
+				// smooth (loops always): leave along the grip's outward normal, or radially from an
+				// automatic end
+				const out = (gr, p, id) => {
+					if (gr) return gr;
+					const c = positions[id], len = Math.hypot(p.x - c.x, p.y - c.y) || 1;
+					return { nx: (p.x - c.x) / len, ny: (p.y - c.y) / len };
+				};
+				const n0 = out(ga, p0, e.from), n1 = out(gb, p1, e.to);
+				const reach = Math.min(80, Math.max(25, Math.hypot(p1.x - p0.x, p1.y - p0.y) / 2.5));
+				const c0 = { x: p0.x + n0.nx * reach, y: p0.y + n0.ny * reach };
+				const c1 = { x: p1.x + n1.nx * reach, y: p1.y + n1.ny * reach };
+				d = `M${p0.x},${p0.y} C${c0.x},${c0.y} ${c1.x},${c1.y} ${p1.x},${p1.y}`;
+				lx = (p0.x + 3 * c0.x + 3 * c1.x + p1.x) / 8;
+				ly = (p0.y + 3 * c0.y + 3 * c1.y + p1.y) / 8;
+			} else {
+				d = `M${p0.x},${p0.y} L${p1.x},${p1.y}`;
+				lx = (p0.x + p1.x) / 2; ly = (p0.y + p1.y) / 2;
+			}
+		} else if (e.from === e.to) {
+			const c = positions[e.from], s = sizes[e.from];
+			const sx = c.x + s.w / 4, sy = c.y - s.h / 2, ex = c.x + s.w / 2, ey = c.y - s.h / 4;
+			d = `M${sx},${sy} C${sx},${sy - 45} ${ex + 45},${ey} ${ex},${ey}`;
+			lx = ex + 22; ly = sy - 22;
+			p0 = { x: sx, y: sy }; p1 = { x: ex, y: ey };
+		} else {
+			const a = positions[e.from], b = positions[e.to];
+			const grp = groups[[e.from, e.to].sort().join('\u0000')];
+			const k = grp.indexOf(i), cnt = grp.length;
+			// normal of the canonical (sorted) direction, so reversed edges fan out consistently
+			const flip = e.from > e.to ? -1 : 1;
+			const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+			const nx = -(b.y - a.y) / len * flip, ny = (b.x - a.x) / len * flip;
+			const off = (k - (cnt - 1) / 2) * 40;
+			const cx = (a.x + b.x) / 2 + nx * off, cy = (a.y + b.y) / 2 + ny * off;
+			p0 = boundary(e.from, off ? cx : b.x, off ? cy : b.y);
+			p1 = boundary(e.to, off ? cx : a.x, off ? cy : a.y);
+			if (off) {
+				d = `M${p0.x},${p0.y} Q${cx},${cy} ${p1.x},${p1.y}`;
+				lx = 0.25 * p0.x + 0.5 * cx + 0.25 * p1.x; ly = 0.25 * p0.y + 0.5 * cy + 0.25 * p1.y;
+			} else {
+				d = `M${p0.x},${p0.y} L${p1.x},${p1.y}`;
+				lx = (p0.x + p1.x) / 2; ly = (p0.y + p1.y) / 2;
+			}
+		}
+		// edges of a statement that failed to parse are drawn but cannot be selected or edited
+		const hit = e.stmt.ok ? { 'data-edge': i } : {};
+		el('path', { ...attrs, ...hit, d }, parent);
+		if (e.stmt.ok) el('path', { class: 'ehit', ...hit, d }, parent);
+		edgeMid[i] = { x: lx, y: ly };
+		edgeEnds[i] = { p0, p1 };
+		if (sel && e.stmt.ok) handles.push({ i, p0, p1 });
+		if (e.label && !e.invisible) {
+			const w = textWidth(e.label) + 10, h = e.label.split('\n').length * LINE_H + 4;
+			el('rect', { x: lx - w / 2, y: ly - h / 2, width: w, height: h, class: 'elabel-bg' + (sel ? ' sel' : ''), rx: 3, ...hit }, labels);
+			drawText(e.label, '#333', lx, ly, labels);
+		}
+	});
+	parent.appendChild(labels);
+	return handles;
+}
+
+function render() {
+	viewport.replaceChildren();
+	if (state.showSlide) {
+		el('rect', { x: 0, y: 0, width: SLIDE_W, height: SLIDE_H, fill: 'none', class: 'slide',
+			'stroke-width': 1, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, viewport);
+		// const t = el('text', { x: 4, y: -6, fill: '#9aa0a6', 'font-size': 12, 'font-family': 'system-ui, sans-serif', 'pointer-events': 'none' }, viewport);
+		// t.textContent = `Slide ${SLIDE_W} × ${SLIDE_H}`;
+	}
+	const edgeLayer = el('g', {}, viewport);
+	const nodeLayer = el('g', {}, viewport);
+	const handles = drawEdges(edgeLayer);
+	for (const n of graph.nodes.values()) {
+		const p = positions[n.id], s = sizes[n.id], st = styleThemed(styleOf(n.id));
+		const g = el('g', { class: 'node' + (selected.has(n.id) ? ' sel' : ''), transform: `translate(${p.x},${p.y})`, 'data-id': n.id }, nodeLayer);
+		const title = el('title', {}, g);
+		title.textContent = `${n.id}${state.pos[n.id] ? ' (pinned)' : ''}`;
+		drawShape(n, s.w, s.h, st, g);
+		drawText(n.label, st.color, 0, 0, g);
+		// grips show on hover and while dragging a line end; drag one to start a new line
+		gripPoints(n, s).forEach((gp, k) => {
+			const c = el('circle', { class: 'grip', cx: gp.x, cy: gp.y, r: 4, 'data-grip': k }, g);
+			el('title', {}, c).textContent = `${n.id}@${k}`;
+		});
+	}
+	// end handles of selected lines, above the nodes so they can be grabbed on the outline
+	const handleLayer = el('g', {}, viewport);
+	for (const { i, p0, p1 } of handles) {
+		[p0, p1].forEach((p, end) => el('circle', { class: 'ehandle', cx: p.x, cy: p.y, r: 5, 'data-edge': i, 'data-end': end }, handleLayer));
+	}
+	applyView();
+}
+
+function applyView() {
+	const v = state.view;
+	viewport.setAttribute('transform', `translate(${v.x},${v.y}) scale(${v.zoom})`);
+}
+
+function fit() {
+	const ids = Object.keys(positions);
+	const r = svg.getBoundingClientRect();
+	if ((!ids.length && !state.showSlide) || !r.width) { state.view = { zoom: 1, x: 40, y: 40 }; applyView(); return; }
+	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+	if (state.showSlide) { x0 = 0; y0 = -20; x1 = SLIDE_W; y1 = SLIDE_H; }
+	for (const id of ids) {
+		const p = positions[id], s = sizes[id];
+		x0 = Math.min(x0, p.x - s.w / 2); x1 = Math.max(x1, p.x + s.w / 2);
+		y0 = Math.min(y0, p.y - s.h / 2); y1 = Math.max(y1, p.y + s.h / 2);
+	}
+	const pad = 40;
+	const zoom = Math.min((r.width - 2 * pad) / (x1 - x0 || 1), (r.height - 2 * pad) / (y1 - y0 || 1), 1.5);
+	state.view = { zoom, x: r.width / 2 - zoom * (x0 + x1) / 2, y: r.height / 2 - zoom * (y0 + y1) / 2 };
+	applyView();
+	save();
+}
+
+// ---------------------------------------------------------------------------------------------
+// document updates
+// ---------------------------------------------------------------------------------------------
+// Apply @node positions and @view. Returns colors found in @node comments (older exports) by id.
+function applyImportedLayout(g) {
+	const colors = {};
+	for (const ln of g.layoutNodes) {
+		if (typeof ln.x === 'number' && typeof ln.y === 'number') state.pos[ln.id] = { x: ln.x, y: ln.y };
+		if (typeof ln.fill === 'string' || typeof ln.color === 'string') colors[ln.id] = ln;
+	}
+	// @edge lines describe all line data: the k-th line for a pair is the k-th edge of that pair
+	state.edges = {};
+	const cnt = {};
+	for (const le of g.layoutEdges) {
+		const pair = `${le.from}>${le.to}`;
+		cnt[pair] = cnt[pair] || 0;
+		const key = `${pair}#${cnt[pair]++}`;
+		const e = g.edges.find((x) => x.key === key);
+		edgeLayoutPut(key, e ? edgeArrowsDefault(e) : [0, 1], le);
+	}
+	if (g.layoutView && typeof g.layoutView.zoom === 'number') state.view = { zoom: g.layoutView.zoom, x: g.layoutView.x || 0, y: g.layoutView.y || 0 };
+	return colors;
+}
+
+function update() {
+	if (editor.value !== state.text) selEdges.clear();   // edge indices do not survive text edits
+	state.text = editor.value;
+	graph = parseMermaid(state.text);
+	// layout comments are applied when they change (pasted/opened export), not on every keystroke,
+	// so drags made since the last import are not overwritten by the stale comments still in the text
+	if (graph.layoutSig && graph.layoutSig !== state.layoutSig) {
+		const colors = applyImportedLayout(graph);
+		if (Object.keys(colors).length) {
+			editor.value = state.text = legacyColorsMigrate(state.text, colors);
+			graph = parseMermaid(state.text);
+		}
+	}
+	state.layoutSig = graph.layoutSig;
+	for (const id of [...selected]) if (!graph.nodes.has(id)) selected.delete(id);
+	for (const i of [...selEdges]) if (!graph.edges[i]) selEdges.delete(i);
+	computePositions();
+	render();
+	updateStatus();
+	syncStylePanel();
+	save();
+}
+
+function updateStatus() {
+	const pinned = [...graph.nodes.keys()].filter((id) => state.pos[id]).length;
+	const status = $('#status');
+	status.replaceChildren();
+	status.append(`${graph.dir} · ${graph.nodes.size} nodes · ${graph.edges.length} edges · ${pinned} pinned · ${selected.size + selEdges.size} selected`);
+	if (graph.errors.length) {
+		const s = document.createElement('span');
+		s.className = 'err';
+		s.textContent = ` · ${graph.errors.length} error(s): ${graph.errors.join('; ')}`;
+		status.append(s);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// projects: each keeps its own text and layout; view toggles (dark, slide, grid) are shared.
+// Everything lives in localStorage under STORE_KEY:
+// { current: id, ui: {dark, showSlide, showGrid}, projects: [{ id, name, data: {text, pos, …} }] }
+// ---------------------------------------------------------------------------------------------
+const PROJECT_FIELDS = ['text', 'pos', 'edges', 'view', 'layoutSig'];
+const UI_FIELDS = ['dark', 'showSlide', 'showGrid'];
+let projects = [];
+let projCurrent = null;
+const projHistory = {};   // project id -> { undo, redo } stacks, kept for this page session only
+
+function projectData(text = 'flowchart TD\n') {
+	return { text, pos: {}, edges: {}, view: null, layoutSig: '' };
+}
+
+function projectNameNext() {
+	const names = new Set(projects.map((p) => p.name));
+	let n = 1;
+	while (names.has(`New Project (${n})`)) n++;
+	return `New Project (${n})`;
+}
+
+function projectNew(text) {
+	const p = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: projectNameNext(), data: projectData(text) };
+	projects.push(p);
+	return p;
+}
+
+// Copy the live state into the current project's record
+function projectStore() {
+	const p = projects.find((q) => q.id === projCurrent);
+	if (p) for (const k of PROJECT_FIELDS) p.data[k] = state[k];
+}
+
+let saveTimer = null;
+function saveNow() {
+	clearTimeout(saveTimer);
+	projectStore();
+	const ui = {};
+	for (const k of UI_FIELDS) ui[k] = state[k];
+	try {
+		localStorage.setItem(STORE_KEY, JSON.stringify({ current: projCurrent, ui, projects }));
+	} catch (e) { /* storage full or blocked: keep working in memory */ }
+}
+
+function save() {
+	clearTimeout(saveTimer);
+	saveTimer = setTimeout(saveNow, 200);
+}
+window.addEventListener('beforeunload', () => { if (saveTimer) saveNow(); });
+
+function load() {
+	try {
+		const s = JSON.parse(localStorage.getItem(STORE_KEY));
+		if (s && Array.isArray(s.projects)) {
+			projects = s.projects.filter((p) => p && p.id && p.data && typeof p.data.text === 'string');
+			Object.assign(state, s.ui || {});
+			projCurrent = s.current;
+		}
+	} catch (e) { /* fresh start */ }
+	if (!projects.length) projectNew(SAMPLE);
+	if (!projects.some((p) => p.id === projCurrent)) projCurrent = projects[0].id;
+	projectLoadState(projects.find((p) => p.id === projCurrent));
+}
+
+function projectLoadState(p) {
+	Object.assign(state, projectData(), p.data);
+	if (!state.pos) state.pos = {};
+	if (!state.edges) state.edges = {};
+	const h = projHistory[p.id] || { undo: [], redo: [] };
+	undoStack.splice(0, undoStack.length, ...h.undo);
+	redoStack.splice(0, redoStack.length, ...h.redo);
+	undoMerge = null;
+}
+
+// Make another project current: the editor, canvas, selection and undo history all switch over
+function projectOpen(id) {
+	if (id === projCurrent) return;
+	const p = projects.find((q) => q.id === id);
+	if (!p) return;
+	editFlush();
+	labelEditClose(true);
+	projHistory[projCurrent] = { undo: [...undoStack], redo: [...redoStack] };
+	projectStore();
+	projCurrent = id;
+	projectLoadState(p);
+	selected.clear();
+	selEdges.clear();
+	editor.value = state.text;
+	const hadView = !!state.view;
+	if (!state.view) state.view = { zoom: 1, x: 40, y: 40 };
+	update();
+	applyView();
+	if (!hadView) fit();
+	selectionChanged();
+	projectTabsRender();
+	saveNow();
+}
+
+function projectDelete(id) {
+	const p = projects.find((q) => q.id === id);
+	if (!p || !confirm(`Delete "${p.name}"? This cannot be undone.`)) return;
+	if (projects.length === 1) projectNew();
+	const i = projects.indexOf(p);
+	if (id === projCurrent) projectOpen((projects[i + 1] || projects[i - 1]).id);
+	projects.splice(projects.indexOf(p), 1);
+	delete projHistory[id];
+	projectTabsRender();
+	saveNow();
+}
+
+function projectRenameStart(tab, p) {
+	const name = tab.querySelector('.pname');
+	const input = document.createElement('input');
+	input.value = p.name;
+	name.replaceWith(input);
+	input.focus();
+	input.select();
+	let done = false;
+	const finish = (ok) => {
+		if (done) return;
+		done = true;
+		const v = input.value.trim();
+		if (ok && v) p.name = v;
+		projectTabsRender();
+		saveNow();
+	};
+	input.addEventListener('keydown', (e) => {
+		e.stopPropagation();
+		if (e.key === 'Enter') finish(true);
+		else if (e.key === 'Escape') finish(false);
+	});
+	input.addEventListener('blur', () => finish(true));
+	input.addEventListener('click', (e) => e.stopPropagation());
+	input.addEventListener('dblclick', (e) => e.stopPropagation());
+}
+
+function projectTabsRender() {
+	const list = $('#projList');
+	list.replaceChildren();
+	for (const p of projects) {
+		const tab = document.createElement('div');
+		tab.className = 'ptab' + (p.id === projCurrent ? ' on' : '');
+		tab.title = p.name + ' (double-click to rename)';
+		const name = document.createElement('span');
+		name.className = 'pname';
+		name.textContent = p.name;
+		const del = document.createElement('button');
+		del.className = 'pdel';
+		del.textContent = '✕';
+		del.title = 'Delete project';
+		del.addEventListener('click', (e) => { e.stopPropagation(); projectDelete(p.id); });
+		tab.append(name, del);
+		tab.addEventListener('click', () => projectOpen(p.id));
+		tab.addEventListener('dblclick', () => projectRenameStart(tab, p));
+		list.append(tab);
+	}
+}
+
+$('#btnProjNew').addEventListener('click', () => {
+	const p = projectNew();
+	projectTabsRender();
+	projectOpen(p.id);
+});
+
+// ---------------------------------------------------------------------------------------------
+// export
+// ---------------------------------------------------------------------------------------------
+function exportText() {
+	const body = state.text.split(/\r?\n/).filter((l) => !LAYOUT_LINE_RE.test(l)).join('\n').replace(/\s+$/, '');
+	const v = state.view;
+	const out = [body, '', '%% ---- layout ----'];
+	out.push('%% @view ' + JSON.stringify({ zoom: +v.zoom.toFixed(3), x: Math.round(v.x), y: Math.round(v.y) }));
+	const w = Math.max(...[...graph.nodes.keys()].map((id) => id.length), 1);
+	for (const id of graph.nodes.keys()) {
+		const p = positions[id];
+		const o = { x: Math.round(p.x), y: Math.round(p.y) };
+		out.push(`%% @node ${id.padEnd(w)} ${JSON.stringify(o)}`);
+	}
+	// lines are matched to edges by order within their pair, so a pair's earlier edges get a line
+	// (even an all-default one) whenever a later edge of the pair needs one
+	const pairs = {};
+	for (const e of graph.edges) (pairs[`${e.from}>${e.to}`] = pairs[`${e.from}>${e.to}`] || []).push(e);
+	for (const list of Object.values(pairs)) {
+		const last = list.findLastIndex((e) => state.edges[e.key]);
+		for (const e of list.slice(0, last + 1)) {
+			const l = edgeLayout(e);
+			const end = (id, gr) => id + (gr != null ? '@' + gr : '');
+			out.push(`%% @edge ${end(e.from, l.g[0])} ${end(e.to, l.g[1])} ${l.a[0]} ${l.a[1]} ${l.s}`);
+		}
+	}
+	out.push('%% ---- end layout ----', '');
+	return out.join('\n');
+}
+
+function exportName() {
+	const p = projects.find((q) => q.id === projCurrent);
+	const base = p ? p.name.replace(/[\\/:*?"<>|]+/g, '_').trim() : '';
+	return (base || 'flowchart') + '.mmd';
+}
+
+// ---------------------------------------------------------------------------------------------
+// interaction: select, drag, pan, zoom
+// ---------------------------------------------------------------------------------------------
+function toWorld(evt) {
+	const r = svg.getBoundingClientRect(), v = state.view;
+	return { x: (evt.clientX - r.left - v.x) / v.zoom, y: (evt.clientY - r.top - v.y) / v.zoom };
+}
+
+let drag = null;
+let spaceHeld = false;
+const marquee = $('#marquee');
+
+// Nodes whose box intersects the world-space rectangle (x0,y0)-(x1,y1)
+function nodesInRect(x0, y0, x1, y1) {
+	const out = [];
+	for (const id of graph.nodes.keys()) {
+		const p = positions[id], s = sizes[id];
+		if (p.x + s.w / 2 >= x0 && p.x - s.w / 2 <= x1 && p.y + s.h / 2 >= y0 && p.y - s.h / 2 <= y1) out.push(id);
+	}
+	return out;
+}
+
+function selectionChanged() {
+	render();
+	updateStatus();
+	syncStylePanel();
+}
+
+// stop the browser's middle-click autoscroll so middle-drag can pan
+svg.addEventListener('mousedown', (evt) => { if (evt.button === 1) evt.preventDefault(); });
+
+svg.addEventListener('pointerdown', (evt) => {
+	if (evt.button !== 0 && evt.button !== 1) return;
+	svg.setPointerCapture(evt.pointerId);
+
+	if (evt.button === 1 || spaceHeld) {
+		drag = { kind: 'pan', sx: evt.clientX, sy: evt.clientY, v0: { ...state.view } };
+		svg.classList.add('panning');
+		return;
+	}
+	editFlush();
+
+	// end handle of a selected line: drag it to another grip
+	const hd = evt.target.closest('[data-end]');
+	if (hd) {
+		const i = +hd.getAttribute('data-edge'), end = +hd.getAttribute('data-end');
+		linkDragStart(evt, { edge: i, end, fixed: end ? edgeEnds[i].p0 : edgeEnds[i].p1 });
+		return;
+	}
+	// grip of a node: drag from it to another grip to add a line
+	const gp = evt.target.closest('[data-grip]');
+	if (gp) {
+		const id = gp.closest('[data-id]').getAttribute('data-id'), k = +gp.getAttribute('data-grip');
+		linkDragStart(evt, { from: { id, grip: k }, fixed: gripWorld(id, k) });
+		return;
+	}
+
+	const g = evt.target.closest('[data-id]');
+	if (g) {
+		const id = g.getAttribute('data-id');
+		if (evt.shiftKey) {
+			if (selected.has(id)) selected.delete(id); else selected.add(id);
+		} else if (!selected.has(id)) {
+			selected.clear();
+			selEdges.clear();
+			selected.add(id);
+		}
+		// every selected node moves with the one grabbed
+		const start = {};
+		for (const s of selected) start[s] = { ...positions[s] };
+		// the snapshot becomes an undo step only if the drag moves something
+		drag = { kind: 'node', id, w0: toWorld(evt), start, moved: false, shift: evt.shiftKey, snap: snapshot() };
+		selectionChanged();
+		return;
+	}
+
+	const eg = evt.target.closest('[data-edge]');
+	if (eg) {
+		const i = +eg.getAttribute('data-edge');
+		if (evt.shiftKey) {
+			if (selEdges.has(i)) selEdges.delete(i); else selEdges.add(i);
+		} else {
+			selected.clear();
+			selEdges.clear();
+			selEdges.add(i);
+		}
+		drag = { kind: 'edge', i, moved: false, shift: evt.shiftKey };
+		selectionChanged();
+		return;
+	}
+
+	// empty canvas: rubber-band selection; shift adds to the current selection
+	if (!evt.shiftKey) selEdges.clear();
+	const r = svg.getBoundingClientRect();
+	drag = {
+		kind: 'marquee', w0: toWorld(evt), sx: evt.clientX - r.left, sy: evt.clientY - r.top,
+		base: evt.shiftKey ? new Set(selected) : new Set(), moved: false, shift: evt.shiftKey,
+	};
+});
+
+svg.addEventListener('pointermove', (evt) => {
+	if (!drag) return;
+	if (drag.kind === 'node') {
+		const w = toWorld(evt);
+		const dx = w.x - drag.w0.x, dy = w.y - drag.w0.y;
+		if (!drag.moved && Math.hypot(dx, dy) * state.view.zoom < 3) return;
+		drag.moved = true;
+		// snap the grabbed node and move the group by the same delta, so relative spacing holds
+		let sdx = dx, sdy = dy;
+		if ($('#snap').checked) {
+			const a = drag.start[drag.id];
+			sdx = Math.round((a.x + dx) / 10) * 10 - a.x;
+			sdy = Math.round((a.y + dy) / 10) * 10 - a.y;
+		}
+		for (const id in drag.start) {
+			const p = { x: drag.start[id].x + sdx, y: drag.start[id].y + sdy };
+			state.pos[id] = p;
+			positions[id] = { ...p };
+		}
+		render();
+	} else if (drag.kind === 'marquee') {
+		const r = svg.getBoundingClientRect();
+		const mx = evt.clientX - r.left, my = evt.clientY - r.top;
+		if (!drag.moved && Math.hypot(mx - drag.sx, my - drag.sy) < 3) return;
+		drag.moved = true;
+		marquee.setAttribute('x', Math.min(mx, drag.sx));
+		marquee.setAttribute('y', Math.min(my, drag.sy));
+		marquee.setAttribute('width', Math.abs(mx - drag.sx));
+		marquee.setAttribute('height', Math.abs(my - drag.sy));
+		marquee.setAttribute('visibility', 'visible');
+		const w = toWorld(evt);
+		selected.clear();
+		for (const id of drag.base) selected.add(id);
+		for (const id of nodesInRect(Math.min(w.x, drag.w0.x), Math.min(w.y, drag.w0.y),
+			Math.max(w.x, drag.w0.x), Math.max(w.y, drag.w0.y))) selected.add(id);
+		selectionChanged();
+	} else if (drag.kind === 'link') {
+		const w = toWorld(evt);
+		if (!drag.moved && Math.hypot(w.x - drag.w0.x, w.y - drag.w0.y) * state.view.zoom < 3) return;
+		drag.moved = true;
+		const t = drag.target = gripNearest(w);
+		const p = t || w;
+		drag.preview.setAttribute('d', `M${drag.fixed.x},${drag.fixed.y} L${p.x},${p.y}`);
+		for (const x of [drag.hl, drag.hlText]) x.setAttribute('visibility', t ? 'visible' : 'hidden');
+		if (t) {
+			drag.hl.setAttribute('cx', t.x);
+			drag.hl.setAttribute('cy', t.y);
+			drag.hlText.setAttribute('x', t.x + 8);
+			drag.hlText.setAttribute('y', t.y - 8);
+			drag.hlText.textContent = `${t.id}@${t.k}`;
+		}
+	} else if (drag.kind === 'pan') {
+		state.view = { ...drag.v0, x: drag.v0.x + evt.clientX - drag.sx, y: drag.v0.y + evt.clientY - drag.sy };
+		applyView();
+	}
+});
+
+let lastClick = { id: null, t: 0 };
+
+// ---------------------------------------------------------------------------------------------
+// line ends: drag a selected line's end handle, or drag from a grip to add a line
+// ---------------------------------------------------------------------------------------------
+// info: { edge, end, fixed } to move an end of edge index `edge`, or { from: {id, grip}, fixed } to
+// add a line; fixed is the world point the preview line starts from
+function linkDragStart(evt, info) {
+	drag = { kind: 'link', ...info, w0: toWorld(evt), moved: false, target: null };
+	svg.classList.add('linking');
+	drag.preview = el('path', { class: 'lpreview', d: '' }, viewport);
+	drag.hl = el('circle', { class: 'grip-hl', r: 6, visibility: 'hidden' }, viewport);
+	drag.hlText = el('text', { class: 'grip-hl-text', visibility: 'hidden' }, viewport);
+}
+
+function linkDragEnd() {
+	const d = drag;
+	drag = null;
+	svg.classList.remove('linking');
+	for (const x of [d.preview, d.hl, d.hlText]) x.remove();
+	if (!d.moved) {
+		// a click on a grip selects its node
+		if (d.from) { selected.clear(); selEdges.clear(); selected.add(d.from.id); }
+	} else if (d.target) {
+		if (d.from) edgeCreate(d.from, d.target); else edgeEndAttach(d.edge, d.end, d.target);
+	}
+	selectionChanged();
+	save();
+}
+
+// Select the edge with key, after the text was rewritten
+function edgeSelectKey(key) {
+	const i = graph.edges.findIndex((e) => e.key === key);
+	selected.clear();
+	selEdges.clear();
+	if (i >= 0) selEdges.add(i);
+}
+
+// New line from grip from = {id, grip} to target = {id, k}
+function edgeCreate(from, target) {
+	if (from.id === target.id && from.grip === target.k) return;
+	const key = `${from.id}>${target.id}#${graph.edges.filter((e) => e.from === from.id && e.to === target.id).length}`;
+	sourceApply(sourceAppend(state.text, [`${from.id} --> ${target.id}`]), {
+		before: () => edgeLayoutPut(key, [0, 1], { g: [from.grip, target.k] }),
+	});
+	edgeSelectKey(key);
+}
+
+// Move end (0 = start, 1 = end) of edge i to target = {id, k}. On the same node only the grip
+// changes; on another node the edge is taken out of its statement and re-added as its own line.
+function edgeEndAttach(i, end, target) {
+	const e = graph.edges[i];
+	if (!e || !e.stmt.ok) return;
+	const lay = edgeLayout(e);
+	const g = [...lay.g];
+	g[end] = target.k;
+	if (target.id === (end ? e.to : e.from)) {
+		layoutApply(() => edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...lay, g }));
+		selEdges.add(i);
+		return;
+	}
+	const from = end ? e.from : target.id, to = end ? target.id : e.to;
+	const l = e.stmt.links[e.li];
+	const link = state.text.slice(l.start, l.end).trim();
+	const k = graph.edges.filter((x, j) => j !== i && x.from === from && x.to === to).length;
+	const key = `${from}>${to}#${k}`;
+	const text = sourceAppend(edgesDeleteFromSource(state.text, [i]), [`${from} ${link} ${to}`]);
+	sourceApply(text, {
+		before: () => {
+			edgeLayoutRemap([i]);
+			edgeLayoutPut(key, edgeArrowsDefault(e), { ...lay, g });
+		},
+	});
+	edgeSelectKey(key);
+}
+
+// New node at world point w with the first free id n1, n2, …, selected and its label open for typing
+function nodeCreate(w) {
+	let k = 1;
+	while (graph.nodes.has(`n${k}`)) k++;
+	const id = `n${k}`;
+	const p = $('#snap').checked ? { x: Math.round(w.x / 10) * 10, y: Math.round(w.y / 10) * 10 } : { x: w.x, y: w.y };
+	const base = /\S/.test(state.text) ? state.text : 'flowchart TD\n';
+	sourceApply(sourceAppend(base, [`${id}[${encodeLabel('New node')}]`]), { pos: { [id]: p } });
+	selected.clear();
+	selEdges.clear();
+	selected.add(id);
+	selectionChanged();
+	labelEditOpen({ node: id });
+}
+
+function endDrag() {
+	if (!drag) return;
+	if (drag.kind === 'link') { linkDragEnd(); return; }
+	if (drag.kind === 'node' && drag.moved) undoPushSnap(drag.snap);
+	if ((drag.kind === 'node' || drag.kind === 'edge') && !drag.moved && !drag.shift) {
+		// plain click on an item in a group selection: select just that item
+		selected.clear();
+		selEdges.clear();
+		if (drag.kind === 'node') selected.add(drag.id); else selEdges.add(drag.i);
+		// double-click detected here rather than with dblclick: render() replaces the element
+		// between the two clicks, so the browser's dblclick target is unreliable
+		const key = drag.kind === 'node' ? 'n:' + drag.id : 'e:' + drag.i;
+		const now = performance.now();
+		const dbl = lastClick.id === key && now - lastClick.t < 400;
+		lastClick = dbl ? { id: null, t: 0 } : { id: key, t: now };
+		if (dbl) {
+			const target = drag.kind === 'node' ? { node: drag.id } : { edge: drag.i };
+			drag = null;
+			selectionChanged();
+			labelEditOpen(target);
+			return;
+		}
+	} else if (drag.kind === 'marquee' && !drag.moved && !drag.shift) {
+		selected.clear();
+		selEdges.clear();
+		// double-click on empty canvas adds a node there
+		const now = performance.now();
+		const dbl = lastClick.id === 'bg' && now - lastClick.t < 400;
+		lastClick = dbl ? { id: null, t: 0 } : { id: 'bg', t: now };
+		if (dbl) {
+			const w = drag.w0;
+			drag = null;
+			nodeCreate(w);
+			return;
+		}
+	}
+	marquee.setAttribute('visibility', 'hidden');
+	svg.classList.remove('panning');
+	drag = null;
+	selectionChanged();
+	save();
+}
+svg.addEventListener('pointerup', endDrag);
+svg.addEventListener('pointercancel', endDrag);
+
+document.addEventListener('keydown', (evt) => {
+	if (evt.code !== 'Space' || evt.target === editor || evt.target.tagName === 'INPUT' || evt.target.tagName === 'BUTTON') return;
+	evt.preventDefault();
+	spaceHeld = true;
+	svg.classList.add('space');
+});
+document.addEventListener('keyup', (evt) => {
+	// releasing an arrow key ends its undo step; a held key's repeats share one
+	if (ARROWS[evt.key] && undoMerge === 'arrows') undoMerge = null;
+	if (evt.code !== 'Space') return;
+	spaceHeld = false;
+	svg.classList.remove('space');
+});
+window.addEventListener('blur', () => { spaceHeld = false; svg.classList.remove('space'); });
+
+svg.addEventListener('wheel', (evt) => {
+	evt.preventDefault();
+	const r = svg.getBoundingClientRect(), v = state.view;
+	const mx = evt.clientX - r.left, my = evt.clientY - r.top;
+	const zoom = Math.min(4, Math.max(0.1, v.zoom * Math.exp(-evt.deltaY * 0.0015)));
+	state.view = { zoom, x: mx - (mx - v.x) * zoom / v.zoom, y: my - (my - v.y) * zoom / v.zoom };
+	applyView();
+	save();
+}, { passive: false });
+
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+document.addEventListener('keydown', (evt) => {
+	if (evt.target === editor || ['INPUT', 'TEXTAREA'].includes(evt.target.tagName)) return;
+	editFlush();
+	const mod = evt.ctrlKey || evt.metaKey;
+	const key = evt.key.toLowerCase();
+	if ((evt.key === 'Delete' || evt.key === 'Backspace') && (selected.size || selEdges.size)) {
+		evt.preventDefault();
+		selectionDelete();
+		return;
+	}
+	if (mod && (key === 'y' || (key === 'z' && evt.shiftKey))) {
+		evt.preventDefault();
+		redo();
+		return;
+	}
+	if (mod && key === 'z') {
+		evt.preventDefault();
+		undo();
+		return;
+	}
+	if (mod && (key === 'c' || key === 'x')) {
+		const data = selectionData();
+		if (!data) return;
+		evt.preventDefault();
+		clip = data;
+		pasteCount = 0;
+		if (key === 'x') selectionDelete();
+		return;
+	}
+	if (mod && key === 'v') {
+		if (!clip) return;
+		evt.preventDefault();
+		pasteCount++;
+		nodesPaste(clip, 20 * pasteCount);
+		return;
+	}
+	if (mod && key === 'd') {
+		evt.preventDefault();
+		const data = selectionData();
+		if (data) nodesPaste(data, 20);
+		return;
+	}
+	if (ARROWS[evt.key] && selected.size) {
+		evt.preventDefault();
+		if (undoMerge !== 'arrows') undoPush('arrows');
+		const snap = $('#snap').checked;
+		const step = evt.shiftKey ? (snap ? 50 : 10) : (snap ? 10 : 1);
+		const [dx, dy] = ARROWS[evt.key];
+		for (const id of selected) {
+			const p = { x: positions[id].x + dx * step, y: positions[id].y + dy * step };
+			state.pos[id] = p;
+			positions[id] = { ...p };
+		}
+		render();
+		save();
+		return;
+	}
+	if (evt.key === 'Escape') { selected.clear(); selEdges.clear(); selectionChanged(); }
+	if (key === 'a' && mod) {
+		evt.preventDefault();
+		for (const id of graph.nodes.keys()) selected.add(id);
+		selectionChanged();
+	}
+});
+
+// ---------------------------------------------------------------------------------------------
+// canvas edits to the source: delete, label edit, undo
+// ---------------------------------------------------------------------------------------------
+const undoStack = [];
+const redoStack = [];
+let undoMerge = null;   // edits with the same merge key in a row share one undo step
+
+function snapshot() {
+	return JSON.stringify({ text: state.text, pos: state.pos, edges: state.edges });
+}
+
+function undoPush(merge = null) {
+	undoPushSnap(snapshot(), merge);
+}
+
+// Push a snapshot taken earlier, e.g. at the start of a drag that has now moved something
+function undoPushSnap(snap, merge = null) {
+	undoStack.push(snap);
+	if (undoStack.length > 100) undoStack.shift();
+	redoStack.length = 0;
+	undoMerge = merge;
+}
+
+// Replace the editor text with a canvas edit, pinning nodes at pos. before() runs after the undo
+// snapshot and before the new text is parsed, for layout changes that go with the edit (it sees the
+// old graph). The layout signature is taken from the new text, so its (unchanged) layout comments
+// are not re-applied over positions dragged since the last import.
+function sourceApply(text, { merge = null, pos = null, before = null } = {}) {
+	if (text === state.text && !pos && !before) return;
+	if (!merge || merge !== undoMerge) undoPush(merge);
+	if (pos) Object.assign(state.pos, pos);
+	if (before) before();
+	editor.value = text;
+	state.layoutSig = parseMermaid(text).layoutSig;
+	update();
+}
+
+// An undoable change to state (positions, line data) that leaves the text alone
+function layoutApply(fn) {
+	undoPush();
+	fn();
+	update();
+}
+
+// Apply a pending editor change now, so canvas edits work on the current text
+function editFlush() {
+	clearTimeout(editTimer);
+	if (editor.value !== state.text) update();
+}
+
+function snapshotRestore(snap) {
+	const s = JSON.parse(snap);
+	state.pos = s.pos;
+	state.edges = s.edges || {};
+	editor.value = s.text;
+	state.layoutSig = parseMermaid(s.text).layoutSig;
+	undoMerge = null;
+	update();
+}
+
+function undo() {
+	const prev = undoStack.pop();
+	if (!prev) return;
+	redoStack.push(snapshot());
+	snapshotRestore(prev);
+}
+
+function redo() {
+	const next = redoStack.pop();
+	if (!next) return;
+	undoStack.push(snapshot());
+	snapshotRestore(next);
+}
+
+// Delete the selected edges and nodes in one undo step
+function selectionDelete() {
+	let text = editor.value;
+	if (selEdges.size) text = edgesDeleteFromSource(text, [...selEdges]);
+	if (selected.size) text = deleteNodesFromSource(text, [...selected]);
+	if (text === editor.value) return;
+	undoPush();
+	edgeLayoutRemap([...selEdges], selected);
+	for (const id of selected) delete state.pos[id];
+	selected.clear();
+	selEdges.clear();
+	editor.value = text;
+	state.layoutSig = parseMermaid(text).layoutSig;
+	update();
+}
+
+// ---------------------------------------------------------------------------------------------
+// copy, paste, duplicate
+// ---------------------------------------------------------------------------------------------
+let clip = null;
+let pasteCount = 0;
+
+// The selected nodes with their positions and styles, and the edges between them
+function selectionData() {
+	const ids = [...selected].filter((id) => graph.nodes.has(id));
+	if (!ids.length) return null;
+	const set = new Set(ids);
+	return {
+		nodes: ids.map((id) => ({ ...graph.nodes.get(id), pos: { ...positions[id] }, style: [...(graph.styleProps[id] || [])] })),
+		edges: graph.edges.filter((e) => set.has(e.from) && set.has(e.to))
+			.map(({ from, to, arrow, label, key }) => ({ from, to, arrow, label, layout: state.edges[key] || null })),
+	};
+}
+
+// Add copies of data's nodes under new ids, offset by off, and select them. An id is reused when
+// it is free (paste after cut), else it gets a _2, _3, … suffix.
+function nodesPaste(data, off) {
+	const taken = new Set(graph.nodes.keys());
+	const ids = {};
+	for (const n of data.nodes) {
+		let nid = n.id;
+		if (taken.has(nid)) {
+			const base = n.id.replace(/_\d+$/, '');
+			let k = 2;
+			while (taken.has(`${base}_${k}`)) k++;
+			nid = `${base}_${k}`;
+		}
+		ids[n.id] = nid;
+		taken.add(nid);
+	}
+	const lines = data.nodes.map((n) => {
+		const [open, close] = SHAPES.find((s) => s[2] === n.shape) || ['[', ']'];
+		return `${ids[n.id]}${open}${encodeLabel(n.label)}${close}`;
+	});
+	for (const e of data.edges) lines.push(`${ids[e.from]} ${edgeLinkText(e.arrow, e.label)} ${ids[e.to]}`);
+	for (const n of data.nodes) {
+		if (n.style.length) lines.push(`style ${ids[n.id]} ${n.style.map(([k, v]) => `${k}:${v}`).join(',')}`);
+	}
+	const pos = {};
+	for (const n of data.nodes) pos[ids[n.id]] = { x: n.pos.x + off, y: n.pos.y + off };
+	// the new ids are unused, so the pasted edges are the only ones of their pairs
+	const edges = {}, cnt = {};
+	for (const e of data.edges) {
+		const pair = `${ids[e.from]}>${ids[e.to]}`;
+		cnt[pair] = cnt[pair] || 0;
+		const key = `${pair}#${cnt[pair]++}`;
+		if (e.layout) edges[key] = e.layout;
+	}
+	sourceApply(sourceAppend(editor.value, lines), { pos, before: () => Object.assign(state.edges, edges) });
+	selected.clear();
+	selEdges.clear();
+	for (const id of Object.values(ids)) selected.add(id);
+	selectionChanged();
+}
+
+// ---------------------------------------------------------------------------------------------
+// label editing (nodes and edges)
+// ---------------------------------------------------------------------------------------------
+let labelEdit = null;
+
+// target: { node: id } or { edge: index }
+function labelEditOpen(target) {
+	labelEditClose(false);
+	const v = state.view;
+	let text, p, w, h;
+	if (target.node !== undefined) {
+		const n = graph.nodes.get(target.node);
+		if (!n) return;
+		const s = sizes[n.id];
+		text = n.label;
+		p = positions[n.id];
+		w = Math.max(s.w * v.zoom, 140);
+		h = Math.max(s.h * v.zoom, 40);
+	} else {
+		const e = graph.edges[target.edge];
+		if (!e || !edgeMid[target.edge]) return;
+		text = e.label;
+		p = edgeMid[target.edge];
+		w = Math.max((textWidth(text) + 10) * v.zoom, 140);
+		h = Math.max((text.split('\n').length * LINE_H + 4) * v.zoom, 40);
+	}
+	const ta = document.createElement('textarea');
+	ta.id = 'labelEdit';
+	ta.value = text;
+	Object.assign(ta.style, {
+		left: `${v.x + p.x * v.zoom - w / 2}px`, top: `${v.y + p.y * v.zoom - h / 2}px`,
+		width: `${w}px`, height: `${h}px`, fontSize: `${Math.max(12, 14 * v.zoom)}px`,
+	});
+	const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.max(h, ta.scrollHeight + 4)}px`; };
+	ta.addEventListener('input', grow);
+	ta.addEventListener('keydown', (e) => {
+		if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); labelEditClose(true); }
+		else if (e.key === 'Escape') { e.preventDefault(); labelEditClose(false); }
+		// Shift+Enter falls through: the textarea inserts the newline
+	});
+	ta.addEventListener('blur', () => labelEditClose(true));
+	$('#canvasWrap').appendChild(ta);
+	labelEdit = { target, ta };
+	ta.focus();
+	ta.select();
+	grow();
+}
+
+function labelEditClose(commit) {
+	if (!labelEdit) return;
+	const { target, ta } = labelEdit;
+	labelEdit = null;  // before remove(): removing a focused element fires blur
+	const label = ta.value.replace(/\s+$/, '');
+	ta.remove();
+	if (!commit) return;
+	if (target.node !== undefined) {
+		const n = graph.nodes.get(target.node);
+		if (n && label !== n.label) sourceApply(setLabelInSource(editor.value, n.id, label || n.id));
+		return;
+	}
+	const e = graph.edges[target.edge];
+	if (!e || label === e.label) return;
+	sourceApply(edgeLabelSetInSource(editor.value, target.edge, label));
+	// a label edit keeps every edge index, so the edge can stay selected
+	if (graph.edges[target.edge]) { selEdges.add(target.edge); selectionChanged(); }
+}
+
+// ---------------------------------------------------------------------------------------------
+// colors
+// ---------------------------------------------------------------------------------------------
+const colorInputs = { fill: $('#cFill'), color: $('#cText') };
+
+function syncStylePanel() {
+	const first = [...selected][0];
+	// the pickers show what is drawn; picks are mapped back to the stored light color
+	const st = styleThemed(first ? styleOf(first) : defaultStyle());
+	for (const k in colorInputs) {
+		// leave the picker being dragged alone: the dark-mode round trip would nudge its value
+		if (colorInputs[k] !== document.activeElement) colorInputs[k].value = st[k];
+		colorInputs[k].disabled = !first;
+	}
+	$('#btnClearStyle').disabled = !first;
+	// selection toolbar: the shape group for selected nodes, the line group for selected lines
+	const e = graph.edges[[...selEdges][0]];
+	if (e) {
+		const lay = edgeLayout(e);
+		$('#arrStart').textContent = END_LABELS[0][lay.a[0]];
+		$('#arrEnd').textContent = END_LABELS[1][lay.a[1]];
+		$('#lineSmooth').checked = !!lay.s;
+		const kind = edgeKind(e);
+		for (const b of $('#lineKinds').children) b.classList.toggle('on', b.dataset.kind === kind);
+		$('#lineEnds').hidden = kind === 'invisible';
+	}
+	const shapes = new Set([...selected].filter((id) => graph.nodes.has(id)).map((id) => graph.nodes.get(id).shape));
+	for (const b of document.querySelectorAll('.shapebtn')) b.classList.toggle('on', shapes.size === 1 && shapes.has(b.dataset.shape));
+	$('#grpLine').hidden = !e;
+	$('#grpShape').hidden = !shapes.size;
+	$('#selToolbar').hidden = !e && !shapes.size;
+}
+
+$('#lineSmooth').addEventListener('change', (evt) => {
+	layoutApply(() => {
+		for (const i of selEdges) {
+			const e = graph.edges[i];
+			edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...edgeLayout(e), s: evt.target.checked ? 1 : 0 });
+		}
+	});
+});
+
+// Shape buttons, in mermaid's documentation order, each with a small drawing of the shape
+const SHAPE_TITLES = {
+	rect: 'Rectangle', round: 'Rounded', stadium: 'Stadium', subroutine: 'Subroutine', cylinder: 'Database',
+	circle: 'Circle', dcircle: 'Double circle', diamond: 'Decision', hexagon: 'Hexagon', lean_r: 'Lean right',
+	lean_l: 'Lean left', trapezoid: 'Trapezoid', trapezoid_alt: 'Inverted trapezoid', asym: 'Flag',
+};
+for (const name in SHAPE_TITLES) {
+	const [open, close] = SHAPES.find((x) => x[2] === name);
+	const b = document.createElement('button');
+	b.className = 'shapebtn';
+	b.dataset.shape = name;
+	b.title = `${SHAPE_TITLES[name]}  id${open}text${close}`;
+	const icon = document.createElementNS(SVGNS, 'svg');
+	icon.setAttribute('width', 30);
+	icon.setAttribute('height', 20);
+	icon.setAttribute('viewBox', '-15 -10 30 20');
+	const square = ['circle', 'dcircle', 'diamond'].includes(name);
+	drawShape({ shape: name }, square ? 18 : 26, square ? 18 : 16, { fill: 'none', stroke: '#ddd' }, icon);
+	b.appendChild(icon);
+	b.addEventListener('click', () => {
+		editFlush();
+		let text = state.text;
+		for (const id of selected) if (graph.nodes.get(id)?.shape !== name) text = shapeSetInSource(text, id, name);
+		sourceApply(text);
+	});
+	$('#grpShape').appendChild(b);
+}
+
+// Link kind and head marker buttons: these rewrite the mermaid link of the selected lines
+function iconButton(parent, title, draw, onClick) {
+	const b = document.createElement('button');
+	b.className = 'iconbtn';
+	b.title = title;
+	const icon = document.createElementNS(SVGNS, 'svg');
+	icon.setAttribute('width', 30);
+	icon.setAttribute('height', 20);
+	icon.setAttribute('viewBox', '-15 -10 30 20');
+	draw(icon);
+	b.appendChild(icon);
+	b.addEventListener('click', onClick);
+	parent.appendChild(b);
+	return b;
+}
+
+// Apply a link rewrite to the selected lines; edge indices survive it, so they stay selected
+function selEdgesLinkSet(change, before = null) {
+	editFlush();
+	const keep = [...selEdges];
+	sourceApply(edgesLinkSetInSource(state.text, keep, change), { before });
+	for (const i of keep) if (graph.edges[i]) selEdges.add(i);
+	selectionChanged();
+}
+
+const LINK_KINDS = [
+	['solid', 'Solid  A --> B', {}],
+	['dotted', 'Dotted  A -.-> B', { 'stroke-dasharray': '4 3' }],
+	['thick', 'Thick  A ==> B', { 'stroke-width': 3.5 }],
+	['invisible', 'Invisible  A ~~~ B (layout only, not drawn; no arrows or label)', { 'stroke-dasharray': '1 3', 'stroke-opacity': 0.5 }],
+];
+for (const [kind, title, extra] of LINK_KINDS) {
+	const b = iconButton($('#lineKinds'), title,
+		(svgEl) => el('line', { x1: -12, y1: 0, x2: 12, y2: 0, stroke: '#ddd', 'stroke-width': 1.5, ...extra }, svgEl),
+		() => selEdgesLinkSet({ kind }));
+	b.dataset.kind = kind;
+}
+
+// Start/end marker buttons cycle none -> arrow -> dot -> cross. Where mermaid can say it (an end
+// marker, or the same marker at both ends: <-->, o--o, x--x) the link is rewritten; anything else
+// (a start marker alone, or different markers) is kept as line data in the @edge comment.
+const END_LABELS = [['Start —', 'Start ◀', 'Start ●', 'Start ✕'], ['End —', 'End ▶', 'End ●', 'End ✕']];
+
+function edgeMarkersSet(end, code) {
+	editFlush();
+	const keep = [...selEdges];
+	let text = state.text;
+	const puts = [];
+	for (const i of keep) {
+		const e = graph.edges[i];
+		if (!e || !e.stmt.ok || e.invisible) continue;
+		const lay = edgeLayout(e);
+		const a = [...lay.a];
+		a[end] = code;
+		const both = a[0] === a[1] && a[1] > 0;
+		text = edgesLinkSetInSource(text, [i], { tail: both ? CODE_MARK[a[0]] : '', head: CODE_MARK[a[1]] });
+		// the defaults are what the rewritten link draws
+		puts.push([e.key, [both ? a[0] : 0, a[1]], { ...lay, a }]);
+	}
+	sourceApply(text, { before: () => puts.forEach(([key, def, l]) => edgeLayoutPut(key, def, l)) });
+	for (const i of keep) if (graph.edges[i]) selEdges.add(i);
+	selectionChanged();
+}
+
+[$('#arrStart'), $('#arrEnd')].forEach((btn, end) => btn.addEventListener('click', () => {
+	const e = graph.edges[[...selEdges][0]];
+	if (e) edgeMarkersSet(end, (edgeLayout(e).a[end] + 1) % 4);
+}));
+
+// Write colors of the selected nodes to their style lines. changes: { fill, color }, null clears.
+function colorsSet(changes, merge = null) {
+	const ids = [...selected].filter((id) => graph.nodes.has(id));
+	if (ids.length) sourceApply(stylesSetInSource(editor.value, ids, changes), { merge });
+}
+
+// a picker drag fires many input events; they make one undo step, ended by its change event
+for (const k in colorInputs) {
+	colorInputs[k].addEventListener('input', (e) => colorsSet({ [k]: colorStored(e.target.value) }, 'picker'));
+	colorInputs[k].addEventListener('change', () => { undoMerge = null; });
+}
+
+PALETTE.forEach((c) => {
+	const s = document.createElement('span');
+	s.className = 'swatch';
+	s.dataset.color = c;
+	s.title = `fill ${c}`;
+	// keep text readable on the dark swatch
+	s.addEventListener('click', () => colorsSet(c === '#434343' ? { fill: c, color: '#ffffff' } : { fill: c }));
+	$('#swatches').appendChild(s);
+});
+
+$('#btnClearStyle').addEventListener('click', () => colorsSet({ fill: null, color: null }));
+
+// ---------------------------------------------------------------------------------------------
+// toolbar, editor, splitter, modal
+// ---------------------------------------------------------------------------------------------
+$('#btnFit').addEventListener('click', fit);
+
+function togglesApply() {
+	$('#btnDark').textContent = state.dark ? 'Light mode' : 'Dark mode';
+	$('#canvasWrap').classList.toggle('dark', !!state.dark);
+	for (const sw of document.querySelectorAll('.swatch')) sw.style.background = colorThemed(sw.dataset.color);
+	$('#btnSlide').textContent = state.showSlide ? 'Hide slide' : 'Show slide';
+	$('#btnGrid').textContent = state.showGrid ? 'Hide grid' : 'Show grid';
+	$('#canvasWrap').classList.toggle('nogrid', !state.showGrid);
+}
+$('#btnDark').addEventListener('click', () => { state.dark = !state.dark; togglesApply(); render(); syncStylePanel(); save(); });
+$('#btnSlide').addEventListener('click', () => { state.showSlide = !state.showSlide; togglesApply(); render(); save(); });
+$('#btnGrid').addEventListener('click', () => { state.showGrid = !state.showGrid; togglesApply(); save(); });
+
+$('#btnRelayout').addEventListener('click', () => {
+	undoPush();
+	// selected lines drop their grips; nodes are unpinned (all of them when nothing is selected)
+	for (const i of selEdges) {
+		const e = graph.edges[i];
+		edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...edgeLayout(e), g: null });
+	}
+	const ids = selected.size ? [...selected] : selEdges.size ? [] : Object.keys(state.pos);
+	for (const id of ids) delete state.pos[id];
+	computePositions();
+	render();
+	updateStatus();
+	save();
+});
+
+let editTimer = null;
+editor.addEventListener('input', () => { clearTimeout(editTimer); editTimer = setTimeout(update, 150); });
+editor.addEventListener('keydown', (e) => {
+	if (e.key === 'Tab') {
+		e.preventDefault();
+		const { selectionStart: a, selectionEnd: b } = editor;
+		editor.setRangeText('    ', a, b, 'end');
+		editor.dispatchEvent(new Event('input'));
+	}
+});
+
+$('#btnOpen').addEventListener('click', () => $('#fileIn').click());
+$('#fileIn').addEventListener('change', async (e) => {
+	const f = e.target.files[0];
+	if (!f) return;
+	editor.value = await f.text();
+	e.target.value = '';
+	state.layoutSig = '';  // force the file's layout comments to apply
+	update();
+	if (!graph.layoutView) fit();
+});
+
+const modal = $('#modal');
+$('#btnExport').addEventListener('click', () => {
+	$('#exportText').value = exportText();
+	modal.classList.add('open');
+});
+$('#btnClose').addEventListener('click', () => modal.classList.remove('open'));
+
+// ---------------------------------------------------------------------------------------------
+// PNG export
+// ---------------------------------------------------------------------------------------------
+const PNG_SCALE = 2;
+const PNG_PAD = 20;
+const PNG_BGS = ['light', 'dark', 'transparent'];
+const PNG_BG_COLOR = { light: '#ffffff', dark: '#16171a' };
+// SVG properties the canvas sets through CSS; inlined so the standalone SVG renders the same
+const PNG_STYLE_PROPS = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'fill-opacity', 'stroke-opacity',
+	'opacity', 'font-family', 'font-size', 'font-weight'];
+const png = { bg: 'light', area: 'chart', url: null };
+
+// Deep-clone live, copying computed styles onto the clone
+function cloneStyled(live) {
+	const copy = live.cloneNode(false);
+	if (live.nodeType === Node.ELEMENT_NODE) {
+		const cs = getComputedStyle(live);
+		const decl = PNG_STYLE_PROPS.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';');
+		copy.setAttribute('style', decl);
+		copy.removeAttribute('class');
+	}
+	for (const ch of live.childNodes) {
+		if (ch.nodeType === Node.ELEMENT_NODE && (ch.classList.contains('slide') || ch.classList.contains('grip')
+			|| ch.classList.contains('ehit') || ch.classList.contains('invisible') || ch.tagName === 'title')) continue;
+		copy.appendChild(cloneStyled(ch));
+	}
+	return copy;
+}
+
+// Build a standalone SVG of the chart, drawn in the given theme with no selection highlight
+function pngSvgBuild(dark, area, bg) {
+	const keepDark = state.dark, keepSel = new Set(selected), keepSelEdges = new Set(selEdges);
+	state.dark = dark;
+	selected.clear();
+	selEdges.clear();
+	$('#canvasWrap').classList.toggle('dark', dark);
+	render();
+
+	let x0, y0, w, h;
+	if (area === 'slide') {
+		x0 = 0; y0 = 0; w = SLIDE_W; h = SLIDE_H;
+	} else {
+		let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+		for (const ch of viewport.children) {
+			if (ch.classList.contains('slide')) continue;
+			const b = ch.getBBox();
+			if (!b.width && !b.height) continue;
+			bx0 = Math.min(bx0, b.x); by0 = Math.min(by0, b.y);
+			bx1 = Math.max(bx1, b.x + b.width); by1 = Math.max(by1, b.y + b.height);
+		}
+		if (!isFinite(bx0)) { bx0 = 0; by0 = 0; bx1 = 100; by1 = 100; }
+		x0 = bx0 - PNG_PAD; y0 = by0 - PNG_PAD; w = bx1 - bx0 + 2 * PNG_PAD; h = by1 - by0 + 2 * PNG_PAD;
+	}
+
+	const out = document.createElementNS(SVGNS, 'svg');
+	out.setAttribute('xmlns', SVGNS);
+	out.setAttribute('width', w);
+	out.setAttribute('height', h);
+	out.setAttribute('viewBox', `${x0} ${y0} ${w} ${h}`);
+	if (bg !== 'transparent') el('rect', { x: x0, y: y0, width: w, height: h, fill: PNG_BG_COLOR[bg] }, out);
+	out.appendChild(cloneStyled(svg.querySelector('defs')));
+	const body = cloneStyled(viewport);
+	body.removeAttribute('transform');
+	out.appendChild(body);
+
+	state.dark = keepDark;
+	for (const id of keepSel) selected.add(id);
+	for (const i of keepSelEdges) selEdges.add(i);
+	$('#canvasWrap').classList.toggle('dark', keepDark);
+	render();
+	return { svg: new XMLSerializer().serializeToString(out), w, h };
+}
+
+function pngRender() {
+	// light/dark backgrounds draw the chart in that theme; transparent keeps the current mode
+	const dark = png.bg === 'transparent' ? !!state.dark : png.bg === 'dark';
+	const { svg: text, w, h } = pngSvgBuild(dark, png.area, png.bg);
+	$('#btnPngBg').textContent = `Background: ${png.bg[0].toUpperCase()}${png.bg.slice(1)}`;
+	$('#btnPngArea').textContent = `Area: ${png.area === 'slide' ? 'Slide' : 'Chart'}`;
+	$('#pngPreview').style.backgroundColor = png.bg === 'dark' ? '#16171a' : '#fff';
+
+	const img = new Image();
+	img.onload = () => {
+		const c = document.createElement('canvas');
+		c.width = Math.round(w * PNG_SCALE);
+		c.height = Math.round(h * PNG_SCALE);
+		const ctx = c.getContext('2d');
+		ctx.scale(PNG_SCALE, PNG_SCALE);
+		ctx.drawImage(img, 0, 0, w, h);
+		c.toBlob((blob) => {
+			if (png.url) URL.revokeObjectURL(png.url);
+			png.url = URL.createObjectURL(blob);
+			$('#pngImg').src = png.url;
+			$('#pngInfo').textContent = `${c.width} × ${c.height} px (${PNG_SCALE}×)`;
+		}, 'image/png');
+	};
+	img.onerror = () => { $('#pngInfo').textContent = 'PNG render failed'; };
+	img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+}
+
+$('#btnExportPng').addEventListener('click', () => {
+	png.bg = state.dark ? 'dark' : 'light';
+	png.area = state.showSlide ? 'slide' : 'chart';
+	$('#pngModal').classList.add('open');
+	pngRender();
+});
+$('#btnPngBg').addEventListener('click', () => {
+	png.bg = PNG_BGS[(PNG_BGS.indexOf(png.bg) + 1) % PNG_BGS.length];
+	pngRender();
+});
+$('#btnPngArea').addEventListener('click', () => {
+	png.area = png.area === 'slide' ? 'chart' : 'slide';
+	pngRender();
+});
+$('#btnPngDownload').addEventListener('click', () => {
+	if (!png.url) return;
+	const a = document.createElement('a');
+	a.href = png.url;
+	a.download = exportName().replace(/\.mmd$/, '.png');
+	a.click();
+});
+$('#btnPngClose').addEventListener('click', () => $('#pngModal').classList.remove('open'));
+$('#pngModal').addEventListener('click', (e) => { if (e.target === $('#pngModal')) $('#pngModal').classList.remove('open'); });
+modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+$('#btnCopy').addEventListener('click', async () => {
+	await navigator.clipboard.writeText($('#exportText').value);
+	$('#btnCopy').textContent = 'Copied';
+	setTimeout(() => { $('#btnCopy').textContent = 'Copy'; }, 1200);
+});
+$('#btnDownload').addEventListener('click', () => {
+	const blob = new Blob([$('#exportText').value], { type: 'text/plain' });
+	const a = document.createElement('a');
+	a.href = URL.createObjectURL(blob);
+	a.download = exportName();
+	a.click();
+	URL.revokeObjectURL(a.href);
+});
+$('#btnToEditor').addEventListener('click', () => {
+	editor.value = $('#exportText').value;
+	modal.classList.remove('open');
+	update();
+});
+
+$('#splitter').addEventListener('pointerdown', (e) => {
+	const sp = e.target;
+	sp.setPointerCapture(e.pointerId);
+	const move = (ev) => {
+		const tabs = $('#projects').getBoundingClientRect().width;
+		const pct = Math.min(75, Math.max(10, (ev.clientX - tabs) / window.innerWidth * 100));
+		document.documentElement.style.setProperty('--left', pct + '%');
+	};
+	const up = () => { sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); };
+	sp.addEventListener('pointermove', move);
+	sp.addEventListener('pointerup', up);
+});
+
+// ---------------------------------------------------------------------------------------------
+// init
+// ---------------------------------------------------------------------------------------------
+load();
+projectTabsRender();
+editor.value = state.text;
+const hadView = !!state.view;
+togglesApply();
+if (!state.view) state.view = { zoom: 1, x: 40, y: 40 };
+update();
+if (!hadView) fit();
+</script>
+</body>
+</html>
