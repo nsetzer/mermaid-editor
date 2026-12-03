@@ -1928,7 +1928,7 @@ svg.addEventListener('pointerup', endDrag);
 svg.addEventListener('pointercancel', endDrag);
 
 document.addEventListener('keydown', (evt) => {
-	if (evt.code !== 'Space' || evt.target === editor || evt.target.tagName === 'INPUT' || evt.target.tagName === 'BUTTON') return;
+	if (evt.code !== 'Space' || ['INPUT', 'TEXTAREA', 'BUTTON'].includes(evt.target.tagName)) return;
 	evt.preventDefault();
 	spaceHeld = true;
 	svg.classList.add('space');

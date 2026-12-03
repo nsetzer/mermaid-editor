@@ -1,5 +1,7 @@
 # Mermaid Flowchart Editor
 
+**[Try it live](https://nsetzer.github.io/mermaid-editor/mermaid.html)**
+
 A visual editor for [Mermaid](https://mermaid.js.org/) flowcharts in a single HTML file. Edit the
 Mermaid text on the left and the diagram on the right, and each one updates the other. Node
 positions, edge routing and colors are kept in the exported text, so a chart reopens with the
