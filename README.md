@@ -16,7 +16,12 @@ Open `mermaid.html` in a browser, or use the hosted copy on GitHub Pages.
 - **Text editor**: write `flowchart TD` / `graph LR` source. The canvas re-renders as you type.
 - **Canvas**: drag nodes, drag from a node's grip to another node to create an edge, double-click
   empty space to add a node, double-click a node or edge to edit its label.
-- **Selection toolbar**: change node shape, fill and text color, edge line style and arrow heads.
+- **Subgraphs**: `subgraph … end` blocks are drawn as boxes that fit their members. Drag a box to
+  move it with everything inside, drag its handles to make it larger, double-click its title to
+  rename it, or double-click inside it to add a node there. Delete removes the box but keeps the
+  nodes. Fill and text colors work like they do for nodes (`style <id> fill:…`).
+- **Selection toolbar**: change node shape, fill and text color, edge line style and arrow heads,
+  and a subgraph's title alignment (left, center, right; top, middle, bottom) and bold.
 - **Projects**: the tab bar keeps several charts. They are saved in the browser's `localStorage`.
 - **Open / Export**: load a `.mmd` file, or export Mermaid text with layout comments. Export PNG
   renders the chart as an image.
@@ -40,8 +45,14 @@ flowchart TD
 %% ---- end layout ----
 ```
 
-`@node` lines hold node positions. `@edge` lines are written only for edges whose grips or arrow
-heads were changed by hand.
+`@node` lines hold node positions. `@edge from to {…}` lines are written only for edges whose grips
+or arrow heads were changed by hand, with just the changed fields: `"g":[fromGrip,toGrip]` (`null`
+for an automatic end), `"a":[startMarker,endMarker]` (0 none, 1 arrow, 2 dot, 3 cross) and `"s":1`
+for a smooth curve. The k-th `@edge` line for a pair belongs to the k-th edge of that pair. `@subgraph id {"x":…,"y":…,"w":…,"h":…}` lines hold subgraph boxes that
+were resized by hand; a box is never drawn smaller than what it needs to fit its members. The same
+line holds a subgraph's title placement when it is not the default (centered, top, regular), since
+Mermaid has no syntax for it: `"ha":"left"|"right"`, `"va":"middle"|"bottom"`, `"b":1` for bold.
+Mermaid itself always draws the title centered at the top.
 
 Colors use standard Mermaid `style` lines, so they render the same in any Mermaid viewer.
 

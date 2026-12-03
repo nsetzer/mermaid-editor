@@ -63,7 +63,7 @@ input[type=color]:disabled { opacity: .3; cursor: default; }
 #selToolbar .tgroup { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 #selToolbar .tlabel { font-size: 12px; color: var(--muted); margin-right: 2px; }
 button.shapebtn, button.iconbtn { padding: 2px 4px; line-height: 0; }
-button.shapebtn.on, button.iconbtn.on { background: var(--accent); border-color: var(--accent); }
+button.shapebtn.on, button.iconbtn.on, button.tbtn.on { background: var(--accent); border-color: var(--accent); }
 .edge.invisible { stroke-opacity: .3; stroke-dasharray: 2 4; }
 .edge.invisible.sel { stroke-opacity: .9; }
 .grip { fill: #fff; stroke: var(--accent); stroke-width: 1px; visibility: hidden; cursor: crosshair; }
@@ -80,6 +80,9 @@ button.shapebtn.on, button.iconbtn.on { background: var(--accent); border-color:
 #canvas.space { cursor: grab; }
 #marquee { fill: rgba(76, 139, 245, .12); stroke: #4c8bf5; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .node { cursor: grab; }
+.sg { cursor: grab; }
+.sg.sel .sgbox { stroke: var(--accent); stroke-width: 2px; }
+.sgh { fill: #fff; stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .node.sel .shape { stroke: var(--accent) !important; stroke-width: 3px !important; }
 .hint { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: #888; pointer-events: none; background: #fffc; padding: 2px 6px; border-radius: 4px; }
 footer { grid-column: 1 / -1; padding: 4px 10px; font-size: 12px; background: var(--panel); color: var(--muted); border-top: 1px solid #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -123,7 +126,7 @@ footer .err { color: #ff7b72; }
 	<div id="canvasCol">
 	<div id="canvasToolbar">
 		<button id="btnFit" title="Fit chart to view">Fit</button>
-		<button id="btnRelayout" title="Unpin selected nodes (or all if nothing is selected) and auto-layout them; selected lines go back to automatic end points">Auto-layout</button>
+		<button id="btnRelayout" title="Unpin selected nodes and subgraphs (or all if nothing is selected) and auto-layout them; subgraphs go back to fitting their members; selected lines go back to automatic end points">Auto-layout</button>
 		<button id="btnSlide" title="Google Slides default page, 960 × 540 px (10 × 5.625 in at 96 PPI) at 0,0">Hide slide</button>
 		<button id="btnGrid" title="Show or hide the background dot grid">Hide grid</button>
 		<label title="Snap dragged nodes to a 10 px grid"><input type="checkbox" id="snap" checked> Snap</label>
@@ -131,12 +134,18 @@ footer .err { color: #ff7b72; }
 		<label>Fill <input type="color" id="cFill"></label>
 		<label>Text <input type="color" id="cText"></label>
 		<span class="swatches" id="swatches"></span>
-		<button id="btnClearStyle" title="Reset colors of selected nodes">Default colors</button>
+		<button id="btnClearStyle" title="Reset colors of selected nodes and subgraphs">Default colors</button>
 	</div>
 	<div id="canvasWrap">
 		<!-- selection toolbar: floats over the canvas so showing it does not shift the chart -->
 		<div id="selToolbar" hidden>
 			<span class="tgroup" id="grpShape" hidden><span class="tlabel">Shape</span></span>
+			<span class="tgroup" id="grpSgTitle" hidden>
+				<span class="tlabel">Title</span>
+				<span id="sgHa" class="tgroup"></span>
+				<span id="sgVa" class="tgroup"></span>
+				<button id="sgBold" class="tbtn" title="Bold subgraph title"><b>B</b></button>
+			</span>
 			<span class="tgroup" id="grpLine" hidden>
 				<span class="tlabel">Line</span>
 				<span id="lineKinds" class="tgroup"></span>
@@ -202,6 +211,11 @@ const STORE_KEY = 'mermaid-flow-editor-v2';
 // Colors are stored as their light-mode value; dark mode draws them through colorThemed()
 // Outlines are not stored: every shape's outline is derived from its fill (colorDarken)
 const DEFAULT_STYLE = { fill: '#ececff', color: '#333333' };
+// subgraph boxes: mermaid's default cluster colors, padding around the members, title band height
+const SG_STYLE = { fill: '#ffffde', color: '#333333' };
+const SG_PAD = 16;
+const SG_TITLE = 26;
+const SG_MIN = 40;
 const PALETTE = ['#ececff', '#fff2cc', '#d9ead3', '#cfe2f3', '#f4cccc', '#fce5cd', '#ead1dc', '#ffffff', '#434343'];
 const FONT = '14px system-ui, sans-serif';
 const LINE_H = 18;
@@ -248,15 +262,29 @@ const SHAPES = [
 // typing. Node colors live in the mermaid text as `style <id> fill:…,color:…` lines.
 // edges: non-default line data by edge key "from>to#k" (k-th edge from->to in the text):
 // { g: [fromGrip, toGrip] (null = automatic end point), a: [startArrow, endArrow] (0/1) }.
-const state = { text: SAMPLE, pos: {}, edges: {}, view: null, layoutSig: '', showSlide: true, showGrid: true };
+// sgs: user-sized subgraph boxes by subgraph id, { x, y, w, h } (top-left corner). A subgraph box
+// always fits its members; a stored box only makes it larger.
+// sgLabels: non-default subgraph title placement by subgraph id, { ha, va, b }: ha 'left' | 'right'
+// (default center), va 'middle' | 'bottom' (default top), b 1 for bold. Mermaid has no syntax for
+// these, so they are layout data, stored in the @subgraph comment.
+const state = { text: SAMPLE, pos: {}, edges: {}, sgs: {}, sgLabels: {}, view: null, layoutSig: '', showSlide: true, showGrid: true };
 let graph = { dir: 'TD', nodes: new Map(), edges: [], errors: [], layoutNodes: [], layoutView: null, layoutSig: '',
-	styles: {}, styleProps: {} };
+	styles: {}, styleProps: {}, subgraphs: new Map() };
 let positions = {};   // final center position of every node (pinned or auto)
 let sizes = {};       // node id -> {w, h}
 let edgeMid = [];     // edge index -> label anchor point, from the last render
 let edgeEnds = [];    // edge index -> { p0, p1 } drawn end points, from the last render
+let sgAuto = {};      // subgraph id -> box from the auto layout (used while it has no members)
+let sgBoxes = {};     // subgraph id -> drawn box { x, y, w, h }
 const selected = new Set();
 const selEdges = new Set();   // indices into graph.edges; cleared whenever the text changes
+const selSgs = new Set();     // subgraph ids
+
+function selectionClear() {
+	selected.clear();
+	selEdges.clear();
+	selSgs.clear();
+}
 
 const $ = (s) => document.querySelector(s);
 const editor = $('#editor');
@@ -268,7 +296,7 @@ measureCtx.font = FONT;
 // ---------------------------------------------------------------------------------------------
 // parser
 // ---------------------------------------------------------------------------------------------
-const LAYOUT_LINE_RE = /^\s*%%\s*(@(node|view|edge)\b|---- (mermaid\.html layout|layout|end layout))/;
+const LAYOUT_LINE_RE = /^\s*%%\s*(@(node|view|edge|subgraph)\b|---- (mermaid\.html layout|layout|end layout))/;
 
 function cleanLabel(t) {
 	t = t.trim();
@@ -363,9 +391,11 @@ function parseStatement(s, g, base) {
 
 		let n = g.nodes.get(id);
 		if (!n) {
-			n = { id, label: id, shape: 'rect', order: g.nodes.size };
+			n = { id, label: id, shape: 'rect', order: g.nodes.size, sg: null };
 			g.nodes.set(id, n);
 		}
+		// a node belongs to the first subgraph it is mentioned in
+		if (g.sgCur && !n.sg) n.sg = g.sgCur.id;
 		if (best) {
 			n.shape = best.name;
 			n.label = cleanLabel(best.text);
@@ -440,9 +470,22 @@ function parseStatement(s, g, base) {
 	g.stmts.push(stmt);
 }
 
+// "subgraph id[title]", "subgraph id", "subgraph \"title\"" or "subgraph some title" -> { id, title }.
+// Without an id mermaid uses the title as the id.
+function subgraphHeadParse(st) {
+	const rest = st.replace(/^subgraph\b/, '').trim();
+	if (!rest) return null;
+	const m = /^([\p{L}\p{N}_-]+)\s*\[(.*)\]$/u.exec(rest);
+	if (m) return { id: m[1], title: cleanLabel(m[2]) };
+	const title = cleanLabel(rest);
+	return { id: title, title };
+}
+
 function parseMermaid(src) {
 	const g = { dir: 'TD', nodes: new Map(), edges: [], errors: [], layoutNodes: [], layoutView: null, layoutSig: '',
-		stmts: [], auxStmts: [], styles: {}, styleProps: {}, layoutEdges: [] };
+		stmts: [], auxStmts: [], styles: {}, styleProps: {}, layoutEdges: [], layoutSgs: [],
+		subgraphs: new Map(), sgCur: null };
+	const sgStack = [];
 	const sig = [];
 	let header = false;
 	let lineStart = 0;
@@ -458,15 +501,27 @@ function parseMermaid(src) {
 				catch (e) { g.errors.push(`line ${i + 1}: bad @node JSON`); }
 				return;
 			}
-			// %% @edge from[@grip] to[@grip] [startArrow endArrow [smooth]]
-			m = /^%%\s*@edge\s+([\p{L}\p{N}_]+)(?:@(\d+))?\s+([\p{L}\p{N}_]+)(?:@(\d+))?(?:\s+([0-3])\s+([0-3])(?:\s+([01]))?)?\s*$/u.exec(t);
+			// %% @edge from to {"g":[fromGrip, toGrip], "a":[startMarker, endMarker], "s":1}, all optional
+			m = /^%%\s*@edge\s+([\p{L}\p{N}_]+)\s+([\p{L}\p{N}_]+)\s+(\{.*\})\s*$/u.exec(t);
 			if (m) {
-				g.layoutEdges.push({ from: m[1], to: m[3], g: [m[2] ? +m[2] : null, m[4] ? +m[4] : null],
-					a: m[5] ? [+m[5], +m[6]] : null, s: m[7] ? +m[7] : 0 });
-				sig.push(t);
+				try {
+					const o = JSON.parse(m[3]);
+					const grip = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+					const mark = (v) => (Number.isInteger(v) && v >= 0 && v <= 3 ? v : null);
+					const a = Array.isArray(o.a) && mark(o.a[0]) !== null && mark(o.a[1]) !== null ? [o.a[0], o.a[1]] : null;
+					g.layoutEdges.push({ from: m[1], to: m[2], g: Array.isArray(o.g) ? [grip(o.g[0]), grip(o.g[1])] : [null, null],
+						a, s: o.s ? 1 : 0 });
+					sig.push(t);
+				} catch (e) { g.errors.push(`line ${i + 1}: bad @edge JSON`); }
 				return;
 			}
-			if (/^%%\s*@edge\b/.test(t)) { g.errors.push(`line ${i + 1}: bad @edge, expected "%% @edge a@0 b@4 0 1 0"`); return; }
+			if (/^%%\s*@edge\b/.test(t)) { g.errors.push(`line ${i + 1}: bad @edge, expected '%% @edge a b {"g":[0,4],"a":[0,1],"s":1}'`); return; }
+			m = /^%%\s*@subgraph\s+(.+?)\s+(\{.*\})\s*$/.exec(t);
+			if (m) {
+				try { g.layoutSgs.push({ id: m[1], ...JSON.parse(m[2]) }); sig.push(t); }
+				catch (e) { g.errors.push(`line ${i + 1}: bad @subgraph JSON`); }
+				return;
+			}
 			m = /^%%\s*@view\s+(\{.*\})\s*$/.exec(t);
 			if (m) {
 				try { g.layoutView = JSON.parse(m[1]); sig.push(t); }
@@ -485,8 +540,8 @@ function parseMermaid(src) {
 			g.errors.push(`line ${i + 1}: expected "flowchart TD|LR|BT|RL" header`);
 		}
 		for (const { text: st, start } of splitStatements(raw)) {
-			// subgraph boxes and mermaid styling are not drawn; nodes inside subgraphs still are.
 			// style/class/click statements name node ids, so keep their spans for node delete.
+			// style lines also color subgraphs.
 			if (/^(style|class|click)\s/.test(st)) {
 				const aux = { start: base + start, end: base + start + st.length, text: st };
 				// style <id> k:v,k:v - later lines override earlier ones, like mermaid
@@ -502,10 +557,40 @@ function parseMermaid(src) {
 				g.auxStmts.push(aux);
 				continue;
 			}
-			if (st === 'end' || /^(subgraph|classDef|linkStyle|direction)\b/.test(st)) continue;
+			const span = { start: base + start, end: base + start + st.length };
+			if (/^subgraph\b/.test(st)) {
+				const h = subgraphHeadParse(st);
+				if (!h) { g.errors.push(`line ${i + 1}: subgraph needs a name`); continue; }
+				const parent = sgStack.length ? sgStack[sgStack.length - 1].id : null;
+				let sg = g.subgraphs.get(h.id);
+				if (!sg) {
+					sg = { id: h.id, title: h.title, parent, dir: null, nodes: [], children: [], head: null, end: null };
+					g.subgraphs.set(h.id, sg);
+					if (parent) g.subgraphs.get(parent).children.push(h.id);
+				}
+				sg.head = span;
+				sgStack.push(sg);
+				g.sgCur = sg;
+				continue;
+			}
+			if (st === 'end') {
+				const sg = sgStack.pop();
+				if (sg) sg.end = span; else g.errors.push(`line ${i + 1}: "end" without a subgraph`);
+				g.sgCur = sgStack.length ? sgStack[sgStack.length - 1] : null;
+				continue;
+			}
+			const dm = /^direction\s+(TB|TD|BT|LR|RL)$/i.exec(st);
+			if (dm) {
+				if (g.sgCur) g.sgCur.dir = dm[1].toUpperCase() === 'TB' ? 'TD' : dm[1].toUpperCase();
+				continue;
+			}
+			if (/^(classDef|linkStyle)\b/.test(st)) continue;
 			try { parseStatement(st, g, base + start); } catch (e) { g.errors.push(`line ${i + 1}: ${e.message}`); }
 		}
 	});
+	for (const sg of sgStack) g.errors.push(`subgraph ${sg.id} has no "end"`);
+	g.sgCur = null;
+	for (const n of g.nodes.values()) if (n.sg) g.subgraphs.get(n.sg).nodes.push(n.id);
 	g.layoutSig = sig.join('\n');
 	const cnt = {};
 	for (const e of g.edges) {
@@ -788,15 +873,58 @@ function stylesSetInSource(src, ids, changes) {
 	for (const id of ids) {
 		const stmts = g.auxStmts.filter((a) => a.styleId === id);
 		const props = new Map(g.styleProps[id] || []);
+		const def = g.subgraphs.has(id) ? SG_STYLE : DEFAULT_STYLE;
 		for (const k in changes) {
 			const v = changes[k];
-			if (!v || v.toLowerCase() === DEFAULT_STYLE[k]) props.delete(k); else props.set(k, v);
+			if (!v || v.toLowerCase() === def[k]) props.delete(k); else props.set(k, v);
 		}
 		const line = props.size ? `style ${id} ${[...props].map(([k, v]) => `${k}:${v}`).join(',')}` : null;
 		if (!stmts.length) { if (line) add.push(line); continue; }
 		stmts.forEach((a, i) => edits.push({ start: a.start, end: a.end, text: i === stmts.length - 1 && line ? line : DEL }));
 	}
 	return sourceAppend(cleanDeleted(spliceAll(src, edits)), add);
+}
+
+// Remove subgraphs: their "subgraph" and "end" lines, style lines and layout comments. The members
+// stay, in the enclosing subgraph (or at the top level).
+function subgraphsDeleteFromSource(src, ids) {
+	const g = parseMermaid(src);
+	const del = new Set(ids.filter((id) => g.subgraphs.has(id)));
+	const edits = [];
+	for (const id of del) {
+		const sg = g.subgraphs.get(id);
+		for (const span of [sg.head, sg.end]) if (span) edits.push({ ...span, text: DEL });
+	}
+	for (const a of g.auxStmts) if (del.has(a.styleId)) edits.push({ start: a.start, end: a.end, text: DEL });
+	src = spliceAll(src, edits);
+	src = src.split('\n').filter((l) => {
+		const m = /^\s*%%\s*@subgraph\s+(.+?)\s+\{/.exec(l);
+		return !(m && del.has(m[1]));
+	}).join('\n');
+	return cleanDeleted(src);
+}
+
+// Set a subgraph's title by rewriting its "subgraph" line. A subgraph named by its title (no id)
+// gets the new title as its id too; returns { text, id } with the id it has afterwards.
+function subgraphTitleSetInSource(src, id, title) {
+	const sg = parseMermaid(src).subgraphs.get(id);
+	if (!sg || !sg.head) return { text: src, id };
+	let line;
+	if (/^[\p{L}\p{N}_-]+$/u.test(id)) line = title === id ? `subgraph ${id}` : `subgraph ${id}[${encodeLabel(title)}]`;
+	else line = `subgraph ${/^[\p{L}\p{N} _-]+$/u.test(title) ? title : encodeLabel(title)}`;
+	return { text: spliceAll(src, [{ start: sg.head.start, end: sg.head.end, text: line }]), id: subgraphHeadParse(line).id };
+}
+
+// Insert a statement as the last member of subgraph id, on its own line before the "end"
+function subgraphInsert(src, id, line) {
+	const sg = parseMermaid(src).subgraphs.get(id);
+	if (!sg || !sg.end) return sourceAppend(src, [line]);
+	const ls = src.lastIndexOf('\n', sg.end.start - 1) + 1;
+	if (/\S/.test(src.slice(ls, sg.end.start))) return src.slice(0, sg.end.start) + line + '; ' + src.slice(sg.end.start);
+	// indent like the member line above the "end", or one step in from the "subgraph" line
+	const prev = src.lastIndexOf('\n', ls - 2) + 1;
+	const indent = prev > sg.head.start && /\S/.test(src.slice(prev, ls)) ? lineIndent(src, prev) : lineIndent(src, sg.head.start) + '    ';
+	return src.slice(0, ls) + indent + line + '\n' + src.slice(ls);
 }
 
 // Older versions kept colors in localStorage and in the @node comments. Move them to style lines.
@@ -845,13 +973,15 @@ function nodeSize(n) {
 }
 
 // Layered (Sugiyama-style) auto layout: break cycles, longest-path ranks, barycenter ordering,
-// then coordinates that pull each node toward its upstream neighbours.
-function autoLayout(g) {
-	const ids = [...g.nodes.keys()];
-	const vertical = g.dir === 'TD' || g.dir === 'BT';
+// then coordinates that pull each node toward its upstream neighbours. Lays out items ids (sized by
+// sizeOf(id) -> {w, h}) joined by links [{from, to}] in direction dir; returns item centers.
+function layeredLayout(ids, links, dir, sizeOf) {
+	const sizes = {};
+	ids.forEach((id) => { sizes[id] = sizeOf(id); });
+	const vertical = dir === 'TD' || dir === 'BT';
 	const adj = {};
 	ids.forEach((id) => { adj[id] = []; });
-	const edges = g.edges.filter((e) => e.from !== e.to);
+	const edges = links.filter((e) => e.from !== e.to);
 	edges.forEach((e) => adj[e.from].push(e.to));
 
 	// break cycles with a DFS; back edges are ignored for ranking
@@ -959,19 +1089,173 @@ function autoLayout(g) {
 	for (const id of ids) {
 		let x, y;
 		if (vertical) { x = cross[id]; y = main[id]; } else { x = main[id]; y = cross[id]; }
-		if (g.dir === 'BT') y = -y;
-		if (g.dir === 'RL') x = -x;
+		if (dir === 'BT') y = -y;
+		if (dir === 'RL') x = -x;
 		res[id] = { x, y };
 	}
 	return res;
 }
 
+// Title placement of subgraph id, defaults filled in
+const SG_LABEL_DEFAULT = { ha: 'center', va: 'top', b: 0 };
+const SG_HA = ['left', 'center', 'right'];
+const SG_VA = ['top', 'middle', 'bottom'];
+function sgLabel(id) {
+	return { ...SG_LABEL_DEFAULT, ...state.sgLabels[id] };
+}
+
+// Merge change into subgraph id's title placement; only non-default values are stored
+function sgLabelPut(id, change) {
+	const l = { ...sgLabel(id), ...change }, out = {};
+	for (const k in SG_LABEL_DEFAULT) if (l[k] !== SG_LABEL_DEFAULT[k]) out[k] = l[k];
+	if (Object.keys(out).length) state.sgLabels[id] = out; else delete state.sgLabels[id];
+}
+
+// Height of the title band above and below a subgraph's members: a top or bottom title gets a band,
+// a middle title sits over the members
+function sgBand(id) {
+	const va = sgLabel(id).va;
+	return { top: va === 'top' ? SG_TITLE : 0, bottom: va === 'bottom' ? SG_TITLE : 0 };
+}
+
+// Where subgraph id's title is drawn in box b: anchor point and SVG text-anchor
+function sgTitlePos(id, b) {
+	const l = sgLabel(id), inset = SG_PAD / 2;
+	const x = l.ha === 'left' ? b.x + inset : l.ha === 'right' ? b.x + b.w - inset : b.x + b.w / 2;
+	const y = l.va === 'bottom' ? b.y + b.h - SG_TITLE / 2 + 2 : l.va === 'middle' ? b.y + b.h / 2 : b.y + SG_TITLE / 2 + 2;
+	return { x, y, anchor: l.ha === 'left' ? 'start' : l.ha === 'right' ? 'end' : 'middle' };
+}
+
+// Size of an empty subgraph's box
+function subgraphMinSize(sg) {
+	return { w: Math.max(SG_MIN * 2, textWidth(sg.title) + 2 * SG_PAD), h: SG_TITLE + SG_MIN };
+}
+
+// Lay out the members of subgraph sid (null: the top level) in direction dir. Each child subgraph
+// is laid out first and then placed as one block, so subgraph boxes do not overlap. Edges count
+// between the members they lead into. Returns node centers, subgraph boxes and the bounding box;
+// a subgraph's content is centered on 0,0, the top level keeps the plain layered coordinates.
+function compoundLayout(g, sid, dir) {
+	const nodes = [...g.nodes.values()].filter((n) => n.sg === sid).map((n) => n.id);
+	const subs = sid === null ? [...g.subgraphs.values()].filter((sg) => !sg.parent).map((sg) => sg.id)
+		: g.subgraphs.get(sid).children;
+	// items are prefixed: a node and a subgraph may share an id
+	const size = {}, inner = {};
+	for (const id of nodes) size['n:' + id] = sizes[id];
+	for (const id of subs) {
+		const sg = g.subgraphs.get(id);
+		const r = compoundLayout(g, id, sg.dir || dir);
+		inner[id] = r;
+		const min = subgraphMinSize(sg);
+		const band = sgBand(id);
+		size['s:' + id] = r.empty ? min : { w: Math.max(min.w, r.w + 2 * SG_PAD), h: r.h + 2 * SG_PAD + band.top + band.bottom };
+	}
+	const items = Object.keys(size);
+	if (!items.length) return { pos: {}, boxes: {}, w: 0, h: 0, empty: true };
+
+	// the item of this level that holds node id, or null when it is outside sid
+	const itemOf = (id) => {
+		const n = g.nodes.get(id);
+		if (!n) return null;
+		if (n.sg === sid) return 'n:' + id;
+		for (let s = n.sg; s; s = g.subgraphs.get(s).parent) if (g.subgraphs.get(s).parent === sid) return 's:' + s;
+		return null;
+	};
+	const links = [];
+	for (const e of g.edges) {
+		const a = itemOf(e.from), b = itemOf(e.to);
+		if (a && b && a !== b) links.push({ from: a, to: b });
+	}
+	const c = layeredLayout(items, links, dir, (k) => size[k]);
+
+	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+	for (const k of items) {
+		x0 = Math.min(x0, c[k].x - size[k].w / 2); x1 = Math.max(x1, c[k].x + size[k].w / 2);
+		y0 = Math.min(y0, c[k].y - size[k].h / 2); y1 = Math.max(y1, c[k].y + size[k].h / 2);
+	}
+	const ox = sid === null ? 0 : (x0 + x1) / 2, oy = sid === null ? 0 : (y0 + y1) / 2;
+	const pos = {}, boxes = {};
+	for (const id of nodes) pos[id] = { x: c['n:' + id].x - ox, y: c['n:' + id].y - oy };
+	for (const id of subs) {
+		const k = 's:' + id, s = size[k];
+		const cx = c[k].x - ox, cy = c[k].y - oy;
+		boxes[id] = { x: cx - s.w / 2, y: cy - s.h / 2, w: s.w, h: s.h };
+		// the content sits clear of the title band
+		const band = sgBand(id);
+		const dy = cy + (band.top - band.bottom) / 2;
+		const r = inner[id];
+		for (const n in r.pos) pos[n] = { x: r.pos[n].x + cx, y: r.pos[n].y + dy };
+		for (const b in r.boxes) boxes[b] = { ...r.boxes[b], x: r.boxes[b].x + cx, y: r.boxes[b].y + dy };
+	}
+	return { pos, boxes, w: x1 - x0, h: y1 - y0, empty: false };
+}
+
 function computePositions() {
 	sizes = {};
 	for (const n of graph.nodes.values()) sizes[n.id] = nodeSize(n);
-	const auto = autoLayout(graph);
+	const auto = compoundLayout(graph, null, graph.dir);
+	sgAuto = auto.boxes;
 	positions = {};
-	for (const id of graph.nodes.keys()) positions[id] = state.pos[id] ? { ...state.pos[id] } : auto[id];
+	for (const id of graph.nodes.keys()) positions[id] = state.pos[id] ? { ...state.pos[id] } : auto.pos[id];
+}
+
+// Subgraph boxes from the current node positions: each fits its members and child subgraphs, grown
+// to cover its stored (user-sized) box. Children are computed before their parents.
+function subgraphBoxesCompute() {
+	sgBoxes = {};
+	const visit = (id) => {
+		const sg = graph.subgraphs.get(id);
+		let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+		const add = (a, b, c, d) => { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); };
+		for (const n of sg.nodes) {
+			const p = positions[n], s = sizes[n];
+			add(p.x - s.w / 2, p.y - s.h / 2, p.x + s.w / 2, p.y + s.h / 2);
+		}
+		for (const ch of sg.children) {
+			const b = visit(ch);
+			add(b.x, b.y, b.x + b.w, b.y + b.h);
+		}
+		const min = subgraphMinSize(sg);
+		let b;
+		if (isFinite(x0)) {
+			const band = sgBand(id);
+			b = { x: x0 - SG_PAD, y: y0 - SG_PAD - band.top, w: x1 - x0 + 2 * SG_PAD, h: y1 - y0 + 2 * SG_PAD + band.top + band.bottom };
+			if (b.w < min.w) { b.x -= (min.w - b.w) / 2; b.w = min.w; }
+		} else {
+			b = { ...(sgAuto[id] || { x: 0, y: 0, ...min }) };
+		}
+		const st = state.sgs[id];
+		if (st) {
+			const bx1 = Math.max(b.x + b.w, st.x + st.w), by1 = Math.max(b.y + b.h, st.y + st.h);
+			b.x = Math.min(b.x, st.x); b.y = Math.min(b.y, st.y);
+			b.w = bx1 - b.x; b.h = by1 - b.y;
+		}
+		sgBoxes[id] = b;
+		return b;
+	};
+	for (const sg of graph.subgraphs.values()) if (!sg.parent) visit(sg.id);
+}
+
+// Subgraph ids from the outermost in, so parents are drawn below their children
+function subgraphsByDepth() {
+	const depth = (sg) => (sg.parent ? 1 + depth(graph.subgraphs.get(sg.parent)) : 0);
+	return [...graph.subgraphs.values()].sort((a, b) => depth(a) - depth(b)).map((sg) => sg.id);
+}
+
+// Add subgraph id with all its member nodes and nested subgraphs to the sets nodes and sgs
+function subgraphDescend(id, nodes, sgs) {
+	const sg = graph.subgraphs.get(id);
+	if (!sg) return;
+	sgs.add(id);
+	sg.nodes.forEach((n) => nodes.add(n));
+	sg.children.forEach((c) => subgraphDescend(c, nodes, sgs));
+}
+
+// What a move of the selection moves: the selected nodes plus everything in the selected subgraphs
+function moveSet() {
+	const nodes = new Set([...selected].filter((id) => graph.nodes.has(id))), sgs = new Set();
+	for (const id of selSgs) subgraphDescend(id, nodes, sgs);
+	return { nodes, sgs };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -984,8 +1268,8 @@ function el(tag, attrs, parent) {
 	return e;
 }
 
-function defaultStyle() {
-	return DEFAULT_STYLE;
+function defaultStyle(id) {
+	return graph.subgraphs.has(id) ? SG_STYLE : DEFAULT_STYLE;
 }
 
 function hexToHsl(hex) {
@@ -1046,7 +1330,7 @@ function styleThemed(st) {
 
 // Fill/text from the node's style line; the outline is the style's stroke or derived from the fill
 function styleOf(id) {
-	const st = { ...defaultStyle(), ...(graph.styles[id] || {}) };
+	const st = { ...defaultStyle(id), ...(graph.styles[id] || {}) };
 	return { fill: st.fill, stroke: st.stroke || colorDarken(st.fill), color: st.color };
 }
 
@@ -1161,9 +1445,9 @@ function drawShape(n, w, h, st, parent) {
 	}
 }
 
-function drawText(label, color, x, y, parent, weight) {
+function drawText(label, color, x, y, parent, weight, anchor = 'middle') {
 	const lines = label.split('\n');
-	const t = el('text', { x, y, fill: color, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+	const t = el('text', { x, y, fill: color, 'text-anchor': anchor, 'dominant-baseline': 'central',
 		'font-family': 'system-ui, sans-serif', 'font-size': 14, 'pointer-events': 'none' }, parent);
 	if (weight) t.setAttribute('font-weight', weight);
 	lines.forEach((line, i) => {
@@ -1318,6 +1602,8 @@ function drawEdges(parent) {
 	return handles;
 }
 
+const SG_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
 function render() {
 	viewport.replaceChildren();
 	if (state.showSlide) {
@@ -1325,6 +1611,16 @@ function render() {
 			'stroke-width': 1, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, viewport);
 		// const t = el('text', { x: 4, y: -6, fill: '#9aa0a6', 'font-size': 12, 'font-family': 'system-ui, sans-serif', 'pointer-events': 'none' }, viewport);
 		// t.textContent = `Slide ${SLIDE_W} × ${SLIDE_H}`;
+	}
+	subgraphBoxesCompute();
+	const sgLayer = el('g', {}, viewport);
+	for (const id of subgraphsByDepth()) {
+		const sg = graph.subgraphs.get(id), b = sgBoxes[id], st = styleThemed(styleOf(id));
+		const g = el('g', { class: 'sg' + (selSgs.has(id) ? ' sel' : ''), 'data-sg': id }, sgLayer);
+		el('title', {}, g).textContent = `subgraph ${id}${state.sgs[id] ? ' (sized)' : ''}`;
+		el('rect', { class: 'sgbox', x: b.x, y: b.y, width: b.w, height: b.h, rx: 4, fill: st.fill, stroke: st.stroke, 'stroke-width': 1 }, g);
+		const tp = sgTitlePos(id, b);
+		drawText(sg.title.split('\n')[0], st.color, tp.x, tp.y, g, sgLabel(id).b ? 'bold' : null, tp.anchor);
 	}
 	const edgeLayer = el('g', {}, viewport);
 	const nodeLayer = el('g', {}, viewport);
@@ -1347,6 +1643,19 @@ function render() {
 	for (const { i, p0, p1 } of handles) {
 		[p0, p1].forEach((p, end) => el('circle', { class: 'ehandle', cx: p.x, cy: p.y, r: 5, 'data-edge': i, 'data-end': end }, handleLayer));
 	}
+	// resize handles of a single selected subgraph: corners and edge midpoints
+	if (selSgs.size === 1) {
+		const id = [...selSgs][0], b = sgBoxes[id];
+		if (b) {
+			const r = 5 / state.view.zoom;
+			for (const h of SG_HANDLES) {
+				const x = b.x + b.w * (h.includes('w') ? 0 : h.includes('e') ? 1 : 0.5);
+				const y = b.y + b.h * (h.includes('n') ? 0 : h.includes('s') ? 1 : 0.5);
+				el('rect', { class: 'sgh', x: x - r, y: y - r, width: 2 * r, height: 2 * r, 'data-sgh': h, 'data-sgid': id,
+					style: `cursor:${h}-resize` }, handleLayer);
+			}
+		}
+	}
 	applyView();
 }
 
@@ -1358,13 +1667,17 @@ function applyView() {
 function fit() {
 	const ids = Object.keys(positions);
 	const r = svg.getBoundingClientRect();
-	if ((!ids.length && !state.showSlide) || !r.width) { state.view = { zoom: 1, x: 40, y: 40 }; applyView(); return; }
+	if ((!ids.length && !graph.subgraphs.size && !state.showSlide) || !r.width) { state.view = { zoom: 1, x: 40, y: 40 }; applyView(); return; }
 	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
 	if (state.showSlide) { x0 = 0; y0 = -20; x1 = SLIDE_W; y1 = SLIDE_H; }
 	for (const id of ids) {
 		const p = positions[id], s = sizes[id];
 		x0 = Math.min(x0, p.x - s.w / 2); x1 = Math.max(x1, p.x + s.w / 2);
 		y0 = Math.min(y0, p.y - s.h / 2); y1 = Math.max(y1, p.y + s.h / 2);
+	}
+	for (const b of Object.values(sgBoxes)) {
+		x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x + b.w);
+		y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y + b.h);
 	}
 	const pad = 40;
 	const zoom = Math.min((r.width - 2 * pad) / (x1 - x0 || 1), (r.height - 2 * pad) / (y1 - y0 || 1), 1.5);
@@ -1393,6 +1706,18 @@ function applyImportedLayout(g) {
 		const e = g.edges.find((x) => x.key === key);
 		edgeLayoutPut(key, e ? edgeArrowsDefault(e) : [0, 1], le);
 	}
+	state.sgs = {};
+	for (const ls of g.layoutSgs) {
+		if (['x', 'y', 'w', 'h'].every((k) => typeof ls[k] === 'number')) state.sgs[ls.id] = { x: ls.x, y: ls.y, w: ls.w, h: ls.h };
+	}
+	state.sgLabels = {};
+	for (const ls of g.layoutSgs) {
+		sgLabelPut(ls.id, {
+			ha: SG_HA.includes(ls.ha) ? ls.ha : SG_LABEL_DEFAULT.ha,
+			va: SG_VA.includes(ls.va) ? ls.va : SG_LABEL_DEFAULT.va,
+			b: ls.b ? 1 : 0,
+		});
+	}
 	if (g.layoutView && typeof g.layoutView.zoom === 'number') state.view = { zoom: g.layoutView.zoom, x: g.layoutView.x || 0, y: g.layoutView.y || 0 };
 	return colors;
 }
@@ -1413,6 +1738,7 @@ function update() {
 	state.layoutSig = graph.layoutSig;
 	for (const id of [...selected]) if (!graph.nodes.has(id)) selected.delete(id);
 	for (const i of [...selEdges]) if (!graph.edges[i]) selEdges.delete(i);
+	for (const id of [...selSgs]) if (!graph.subgraphs.has(id)) selSgs.delete(id);
 	computePositions();
 	render();
 	updateStatus();
@@ -1424,7 +1750,8 @@ function updateStatus() {
 	const pinned = [...graph.nodes.keys()].filter((id) => state.pos[id]).length;
 	const status = $('#status');
 	status.replaceChildren();
-	status.append(`${graph.dir} · ${graph.nodes.size} nodes · ${graph.edges.length} edges · ${pinned} pinned · ${selected.size + selEdges.size} selected`);
+	const sgs = graph.subgraphs.size ? ` · ${graph.subgraphs.size} subgraphs` : '';
+	status.append(`${graph.dir} · ${graph.nodes.size} nodes · ${graph.edges.length} edges${sgs} · ${pinned} pinned · ${selected.size + selEdges.size + selSgs.size} selected`);
 	if (graph.errors.length) {
 		const s = document.createElement('span');
 		s.className = 'err';
@@ -1438,14 +1765,14 @@ function updateStatus() {
 // Everything lives in localStorage under STORE_KEY:
 // { current: id, ui: {dark, showSlide, showGrid}, projects: [{ id, name, data: {text, pos, …} }] }
 // ---------------------------------------------------------------------------------------------
-const PROJECT_FIELDS = ['text', 'pos', 'edges', 'view', 'layoutSig'];
+const PROJECT_FIELDS = ['text', 'pos', 'edges', 'sgs', 'sgLabels', 'view', 'layoutSig'];
 const UI_FIELDS = ['dark', 'showSlide', 'showGrid'];
 let projects = [];
 let projCurrent = null;
 const projHistory = {};   // project id -> { undo, redo } stacks, kept for this page session only
 
 function projectData(text = 'flowchart TD\n') {
-	return { text, pos: {}, edges: {}, view: null, layoutSig: '' };
+	return { text, pos: {}, edges: {}, sgs: {}, sgLabels: {}, view: null, layoutSig: '' };
 }
 
 function projectNameNext() {
@@ -1478,9 +1805,27 @@ function saveNow() {
 	} catch (e) { /* storage full or blocked: keep working in memory */ }
 }
 
+// Debounced: 200 ms after the last change, write the layout comments into the editor and store
 function save() {
 	clearTimeout(saveTimer);
-	saveTimer = setTimeout(saveNow, 200);
+	saveTimer = setTimeout(() => { layoutTextSync(); saveNow(); }, 200);
+}
+
+// Bring the layout comments in the editor text up to date with the canvas (positions, line data,
+// subgraph boxes, view). The text and its layout signature change together, so the comments are not
+// re-applied and nothing is redrawn. Skipped while the user is typing in the editor.
+function layoutTextSync() {
+	if (document.activeElement === editor || editor.value !== state.text) return;
+	const text = exportText();
+	if (text === state.text) return;
+	const { scrollTop, selectionStart, selectionEnd } = editor;
+	editor.value = state.text = text;
+	editor.setSelectionRange(Math.min(selectionStart, text.length), Math.min(selectionEnd, text.length));
+	editor.scrollTop = scrollTop;
+	// the statements keep their offsets (the layout block sits after them), but re-parse anyway so
+	// the source spans canvas edits rely on match the new text exactly
+	graph = parseMermaid(text);
+	state.layoutSig = graph.layoutSig;
 }
 window.addEventListener('beforeunload', () => { if (saveTimer) saveNow(); });
 
@@ -1502,6 +1847,8 @@ function projectLoadState(p) {
 	Object.assign(state, projectData(), p.data);
 	if (!state.pos) state.pos = {};
 	if (!state.edges) state.edges = {};
+	if (!state.sgs) state.sgs = {};
+	if (!state.sgLabels) state.sgLabels = {};
 	const h = projHistory[p.id] || { undo: [], redo: [] };
 	undoStack.splice(0, undoStack.length, ...h.undo);
 	redoStack.splice(0, redoStack.length, ...h.redo);
@@ -1519,8 +1866,7 @@ function projectOpen(id) {
 	projectStore();
 	projCurrent = id;
 	projectLoadState(p);
-	selected.clear();
-	selEdges.clear();
+	selectionClear();
 	editor.value = state.text;
 	const hadView = !!state.view;
 	if (!state.view) state.view = { zoom: 1, x: 40, y: 40 };
@@ -1618,11 +1964,14 @@ function exportText() {
 	for (const e of graph.edges) (pairs[`${e.from}>${e.to}`] = pairs[`${e.from}>${e.to}`] || []).push(e);
 	for (const list of Object.values(pairs)) {
 		const last = list.findLastIndex((e) => state.edges[e.key]);
-		for (const e of list.slice(0, last + 1)) {
-			const l = edgeLayout(e);
-			const end = (id, gr) => id + (gr != null ? '@' + gr : '');
-			out.push(`%% @edge ${end(e.from, l.g[0])} ${end(e.to, l.g[1])} ${l.a[0]} ${l.a[1]} ${l.s}`);
-		}
+		// only what differs from the defaults is stored, and written
+		for (const e of list.slice(0, last + 1)) out.push(`%% @edge ${e.from} ${e.to} ${JSON.stringify(state.edges[e.key] || {})}`);
+	}
+	for (const id of graph.subgraphs.keys()) {
+		const b = state.sgs[id], l = state.sgLabels[id];
+		if (!b && !l) continue;
+		const o = { ...(b ? { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) } : {}), ...l };
+		out.push(`%% @subgraph ${id} ${JSON.stringify(o)}`);
 	}
 	out.push('%% ---- end layout ----', '');
 	return out.join('\n');
@@ -1676,6 +2025,12 @@ svg.addEventListener('pointerdown', (evt) => {
 	}
 	editFlush();
 
+	// resize handle of the selected subgraph
+	const sh = evt.target.closest('[data-sgh]');
+	if (sh) {
+		subgraphResizeStart(evt, sh.getAttribute('data-sgid'), sh.getAttribute('data-sgh'));
+		return;
+	}
 	// end handle of a selected line: drag it to another grip
 	const hd = evt.target.closest('[data-end]');
 	if (hd) {
@@ -1697,15 +2052,10 @@ svg.addEventListener('pointerdown', (evt) => {
 		if (evt.shiftKey) {
 			if (selected.has(id)) selected.delete(id); else selected.add(id);
 		} else if (!selected.has(id)) {
-			selected.clear();
-			selEdges.clear();
+			selectionClear();
 			selected.add(id);
 		}
-		// every selected node moves with the one grabbed
-		const start = {};
-		for (const s of selected) start[s] = { ...positions[s] };
-		// the snapshot becomes an undo step only if the drag moves something
-		drag = { kind: 'node', id, w0: toWorld(evt), start, moved: false, shift: evt.shiftKey, snap: snapshot() };
+		drag = moveDragStart(evt, { node: id });
 		selectionChanged();
 		return;
 	}
@@ -1716,8 +2066,7 @@ svg.addEventListener('pointerdown', (evt) => {
 		if (evt.shiftKey) {
 			if (selEdges.has(i)) selEdges.delete(i); else selEdges.add(i);
 		} else {
-			selected.clear();
-			selEdges.clear();
+			selectionClear();
 			selEdges.add(i);
 		}
 		drag = { kind: 'edge', i, moved: false, shift: evt.shiftKey };
@@ -1725,14 +2074,54 @@ svg.addEventListener('pointerdown', (evt) => {
 		return;
 	}
 
+	// subgraph: drag the box to move it with everything in it
+	const sgEl = evt.target.closest('[data-sg]');
+	if (sgEl) {
+		const id = sgEl.getAttribute('data-sg');
+		if (evt.shiftKey) {
+			if (selSgs.has(id)) selSgs.delete(id); else selSgs.add(id);
+		} else if (!selSgs.has(id)) {
+			selectionClear();
+			selSgs.add(id);
+		}
+		drag = moveDragStart(evt, { sg: id });
+		selectionChanged();
+		return;
+	}
+
 	// empty canvas: rubber-band selection; shift adds to the current selection
-	if (!evt.shiftKey) selEdges.clear();
+	if (!evt.shiftKey) { selEdges.clear(); selSgs.clear(); }
 	const r = svg.getBoundingClientRect();
 	drag = {
 		kind: 'marquee', w0: toWorld(evt), sx: evt.clientX - r.left, sy: evt.clientY - r.top,
-		base: evt.shiftKey ? new Set(selected) : new Set(), moved: false, shift: evt.shiftKey,
+		base: evt.shiftKey ? new Set(selected) : new Set(), baseSgs: new Set(selSgs), moved: false, shift: evt.shiftKey,
 	};
 });
+
+// Start moving the selection, grabbed at grab = { node: id } or { sg: id }. Selected nodes and
+// subgraphs move together; a subgraph takes its members, nested subgraphs and stored box along.
+function moveDragStart(evt, grab) {
+	const { nodes, sgs } = moveSet();
+	const start = {}, sgStart = {};
+	for (const id of nodes) start[id] = { ...positions[id] };
+	for (const id of sgs) {
+		// a subgraph with no nodes in it has nothing to follow: store its box so the box moves
+		const inside = new Set();
+		subgraphDescend(id, inside, new Set());
+		const b = state.sgs[id] || (!inside.size && sgBoxes[id]);
+		if (b) sgStart[id] = { ...b };
+	}
+	// snapping aligns the grabbed node's center or the grabbed subgraph's corner to the grid
+	const a = grab.sg !== undefined ? sgBoxes[grab.sg] : positions[grab.node];
+	// the snapshot becomes an undo step only if the drag moves something
+	return { kind: 'node', id: grab.node ?? null, sg: grab.sg ?? null, anchor: { x: a.x, y: a.y }, w0: toWorld(evt),
+		start, sgStart, moved: false, shift: evt.shiftKey, snap: snapshot() };
+}
+
+// Start resizing subgraph id by its handle h ('n', 'se', …)
+function subgraphResizeStart(evt, id, h) {
+	drag = { kind: 'sgresize', sg: id, h, box0: { ...sgBoxes[id] }, w0: toWorld(evt), moved: false, snap: snapshot() };
+}
 
 svg.addEventListener('pointermove', (evt) => {
 	if (!drag) return;
@@ -1741,10 +2130,10 @@ svg.addEventListener('pointermove', (evt) => {
 		const dx = w.x - drag.w0.x, dy = w.y - drag.w0.y;
 		if (!drag.moved && Math.hypot(dx, dy) * state.view.zoom < 3) return;
 		drag.moved = true;
-		// snap the grabbed node and move the group by the same delta, so relative spacing holds
+		// snap the grabbed item and move the group by the same delta, so relative spacing holds
 		let sdx = dx, sdy = dy;
 		if ($('#snap').checked) {
-			const a = drag.start[drag.id];
+			const a = drag.anchor;
 			sdx = Math.round((a.x + dx) / 10) * 10 - a.x;
 			sdy = Math.round((a.y + dy) / 10) * 10 - a.y;
 		}
@@ -1753,6 +2142,22 @@ svg.addEventListener('pointermove', (evt) => {
 			state.pos[id] = p;
 			positions[id] = { ...p };
 		}
+		for (const id in drag.sgStart) state.sgs[id] = { ...drag.sgStart[id], x: drag.sgStart[id].x + sdx, y: drag.sgStart[id].y + sdy };
+		render();
+	} else if (drag.kind === 'sgresize') {
+		const w = toWorld(evt);
+		if (!drag.moved && Math.hypot(w.x - drag.w0.x, w.y - drag.w0.y) * state.view.zoom < 3) return;
+		drag.moved = true;
+		const b0 = drag.box0, h = drag.h;
+		const snap = (v) => ($('#snap').checked ? Math.round(v / 10) * 10 : v);
+		let x0 = b0.x, y0 = b0.y, x1 = b0.x + b0.w, y1 = b0.y + b0.h;
+		const dx = w.x - drag.w0.x, dy = w.y - drag.w0.y;
+		if (h.includes('w')) x0 = Math.min(snap(x0 + dx), x1 - SG_MIN);
+		if (h.includes('e')) x1 = Math.max(snap(x1 + dx), x0 + SG_MIN);
+		if (h.includes('n')) y0 = Math.min(snap(y0 + dy), y1 - SG_MIN);
+		if (h.includes('s')) y1 = Math.max(snap(y1 + dy), y0 + SG_MIN);
+		// the box still fits its members: the stored box only makes it larger
+		state.sgs[drag.sg] = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 		render();
 	} else if (drag.kind === 'marquee') {
 		const r = svg.getBoundingClientRect();
@@ -1767,8 +2172,15 @@ svg.addEventListener('pointermove', (evt) => {
 		const w = toWorld(evt);
 		selected.clear();
 		for (const id of drag.base) selected.add(id);
-		for (const id of nodesInRect(Math.min(w.x, drag.w0.x), Math.min(w.y, drag.w0.y),
-			Math.max(w.x, drag.w0.x), Math.max(w.y, drag.w0.y))) selected.add(id);
+		const x0 = Math.min(w.x, drag.w0.x), y0 = Math.min(w.y, drag.w0.y);
+		const x1 = Math.max(w.x, drag.w0.x), y1 = Math.max(w.y, drag.w0.y);
+		for (const id of nodesInRect(x0, y0, x1, y1)) selected.add(id);
+		// subgraphs are selected when the rectangle holds the whole box
+		selSgs.clear();
+		for (const id of drag.baseSgs) selSgs.add(id);
+		for (const [id, b] of Object.entries(sgBoxes)) {
+			if (b.x >= x0 && b.y >= y0 && b.x + b.w <= x1 && b.y + b.h <= y1) selSgs.add(id);
+		}
 		selectionChanged();
 	} else if (drag.kind === 'link') {
 		const w = toWorld(evt);
@@ -1813,7 +2225,7 @@ function linkDragEnd() {
 	for (const x of [d.preview, d.hl, d.hlText]) x.remove();
 	if (!d.moved) {
 		// a click on a grip selects its node
-		if (d.from) { selected.clear(); selEdges.clear(); selected.add(d.from.id); }
+		if (d.from) { selectionClear(); selected.add(d.from.id); }
 	} else if (d.target) {
 		if (d.from) edgeCreate(d.from, d.target); else edgeEndAttach(d.edge, d.end, d.target);
 	}
@@ -1824,8 +2236,7 @@ function linkDragEnd() {
 // Select the edge with key, after the text was rewritten
 function edgeSelectKey(key) {
 	const i = graph.edges.findIndex((e) => e.key === key);
-	selected.clear();
-	selEdges.clear();
+	selectionClear();
 	if (i >= 0) selEdges.add(i);
 }
 
@@ -1867,16 +2278,17 @@ function edgeEndAttach(i, end, target) {
 	edgeSelectKey(key);
 }
 
-// New node at world point w with the first free id n1, n2, …, selected and its label open for typing
-function nodeCreate(w) {
+// New node at world point w with the first free id n1, n2, …, selected and its label open for
+// typing. With sg it is added inside that subgraph.
+function nodeCreate(w, sg = null) {
 	let k = 1;
 	while (graph.nodes.has(`n${k}`)) k++;
 	const id = `n${k}`;
 	const p = $('#snap').checked ? { x: Math.round(w.x / 10) * 10, y: Math.round(w.y / 10) * 10 } : { x: w.x, y: w.y };
 	const base = /\S/.test(state.text) ? state.text : 'flowchart TD\n';
-	sourceApply(sourceAppend(base, [`${id}[${encodeLabel('New node')}]`]), { pos: { [id]: p } });
-	selected.clear();
-	selEdges.clear();
+	const line = `${id}[${encodeLabel('New node')}]`;
+	sourceApply(sg !== null ? subgraphInsert(base, sg, line) : sourceAppend(base, [line]), { pos: { [id]: p } });
+	selectionClear();
 	selected.add(id);
 	selectionChanged();
 	labelEditOpen({ node: id });
@@ -1885,28 +2297,30 @@ function nodeCreate(w) {
 function endDrag() {
 	if (!drag) return;
 	if (drag.kind === 'link') { linkDragEnd(); return; }
-	if (drag.kind === 'node' && drag.moved) undoPushSnap(drag.snap);
+	if ((drag.kind === 'node' || drag.kind === 'sgresize') && drag.moved) undoPushSnap(drag.snap);
 	if ((drag.kind === 'node' || drag.kind === 'edge') && !drag.moved && !drag.shift) {
 		// plain click on an item in a group selection: select just that item
-		selected.clear();
-		selEdges.clear();
-		if (drag.kind === 'node') selected.add(drag.id); else selEdges.add(drag.i);
+		const sg = drag.kind === 'node' ? drag.sg : null;
+		selectionClear();
+		if (sg !== null) selSgs.add(sg); else if (drag.kind === 'node') selected.add(drag.id); else selEdges.add(drag.i);
 		// double-click detected here rather than with dblclick: render() replaces the element
 		// between the two clicks, so the browser's dblclick target is unreliable
-		const key = drag.kind === 'node' ? 'n:' + drag.id : 'e:' + drag.i;
+		const key = sg !== null ? 's:' + sg : drag.kind === 'node' ? 'n:' + drag.id : 'e:' + drag.i;
 		const now = performance.now();
 		const dbl = lastClick.id === key && now - lastClick.t < 400;
 		lastClick = dbl ? { id: null, t: 0 } : { id: key, t: now };
 		if (dbl) {
-			const target = drag.kind === 'node' ? { node: drag.id } : { edge: drag.i };
+			const w = drag.w0;
 			drag = null;
+			// on a subgraph: the title band edits the title, the body adds a node inside it
+			if (sg !== null && Math.abs(w.y - sgTitlePos(sg, sgBoxes[sg]).y) > SG_TITLE / 2) { nodeCreate(w, sg); return; }
+			const target = sg !== null ? { sg } : key[0] === 'n' ? { node: key.slice(2) } : { edge: +key.slice(2) };
 			selectionChanged();
 			labelEditOpen(target);
 			return;
 		}
 	} else if (drag.kind === 'marquee' && !drag.moved && !drag.shift) {
-		selected.clear();
-		selEdges.clear();
+		selectionClear();
 		// double-click on empty canvas adds a node there
 		const now = performance.now();
 		const dbl = lastClick.id === 'bg' && now - lastClick.t < 400;
@@ -1959,7 +2373,7 @@ document.addEventListener('keydown', (evt) => {
 	editFlush();
 	const mod = evt.ctrlKey || evt.metaKey;
 	const key = evt.key.toLowerCase();
-	if ((evt.key === 'Delete' || evt.key === 'Backspace') && (selected.size || selEdges.size)) {
+	if ((evt.key === 'Delete' || evt.key === 'Backspace') && (selected.size || selEdges.size || selSgs.size)) {
 		evt.preventDefault();
 		selectionDelete();
 		return;
@@ -1996,22 +2410,29 @@ document.addEventListener('keydown', (evt) => {
 		if (data) nodesPaste(data, 20);
 		return;
 	}
-	if (ARROWS[evt.key] && selected.size) {
+	if (ARROWS[evt.key] && (selected.size || selSgs.size)) {
 		evt.preventDefault();
 		if (undoMerge !== 'arrows') undoPush('arrows');
 		const snap = $('#snap').checked;
 		const step = evt.shiftKey ? (snap ? 50 : 10) : (snap ? 10 : 1);
 		const [dx, dy] = ARROWS[evt.key];
-		for (const id of selected) {
+		const { nodes, sgs } = moveSet();
+		for (const id of nodes) {
 			const p = { x: positions[id].x + dx * step, y: positions[id].y + dy * step };
 			state.pos[id] = p;
 			positions[id] = { ...p };
+		}
+		for (const id of sgs) {
+			const inside = new Set();
+			subgraphDescend(id, inside, new Set());
+			const b = state.sgs[id] || (!inside.size && sgBoxes[id]);
+			if (b) state.sgs[id] = { ...b, x: b.x + dx * step, y: b.y + dy * step };
 		}
 		render();
 		save();
 		return;
 	}
-	if (evt.key === 'Escape') { selected.clear(); selEdges.clear(); selectionChanged(); }
+	if (evt.key === 'Escape') { selectionClear(); selectionChanged(); }
 	if (key === 'a' && mod) {
 		evt.preventDefault();
 		for (const id of graph.nodes.keys()) selected.add(id);
@@ -2027,7 +2448,7 @@ const redoStack = [];
 let undoMerge = null;   // edits with the same merge key in a row share one undo step
 
 function snapshot() {
-	return JSON.stringify({ text: state.text, pos: state.pos, edges: state.edges });
+	return JSON.stringify({ text: state.text, pos: state.pos, edges: state.edges, sgs: state.sgs, sgLabels: state.sgLabels });
 }
 
 function undoPush(merge = null) {
@@ -2073,6 +2494,8 @@ function snapshotRestore(snap) {
 	const s = JSON.parse(snap);
 	state.pos = s.pos;
 	state.edges = s.edges || {};
+	state.sgs = s.sgs || {};
+	state.sgLabels = s.sgLabels || {};
 	editor.value = s.text;
 	state.layoutSig = parseMermaid(s.text).layoutSig;
 	undoMerge = null;
@@ -2093,17 +2516,19 @@ function redo() {
 	snapshotRestore(next);
 }
 
-// Delete the selected edges and nodes in one undo step
+// Delete the selected edges and nodes in one undo step. A deleted subgraph only loses its box; its
+// members stay.
 function selectionDelete() {
 	let text = editor.value;
 	if (selEdges.size) text = edgesDeleteFromSource(text, [...selEdges]);
 	if (selected.size) text = deleteNodesFromSource(text, [...selected]);
+	if (selSgs.size) text = subgraphsDeleteFromSource(text, [...selSgs]);
 	if (text === editor.value) return;
 	undoPush();
 	edgeLayoutRemap([...selEdges], selected);
 	for (const id of selected) delete state.pos[id];
-	selected.clear();
-	selEdges.clear();
+	for (const id of selSgs) { delete state.sgs[id]; delete state.sgLabels[id]; }
+	selectionClear();
 	editor.value = text;
 	state.layoutSig = parseMermaid(text).layoutSig;
 	update();
@@ -2162,8 +2587,7 @@ function nodesPaste(data, off) {
 		if (e.layout) edges[key] = e.layout;
 	}
 	sourceApply(sourceAppend(editor.value, lines), { pos, before: () => Object.assign(state.edges, edges) });
-	selected.clear();
-	selEdges.clear();
+	selectionClear();
 	for (const id of Object.values(ids)) selected.add(id);
 	selectionChanged();
 }
@@ -2173,12 +2597,19 @@ function nodesPaste(data, off) {
 // ---------------------------------------------------------------------------------------------
 let labelEdit = null;
 
-// target: { node: id } or { edge: index }
+// target: { node: id }, { edge: index } or { sg: id }
 function labelEditOpen(target) {
 	labelEditClose(false);
 	const v = state.view;
 	let text, p, w, h;
-	if (target.node !== undefined) {
+	if (target.sg !== undefined) {
+		const sg = graph.subgraphs.get(target.sg), b = sgBoxes[target.sg];
+		if (!sg || !b) return;
+		text = sg.title;
+		p = { x: b.x + b.w / 2, y: sgTitlePos(target.sg, b).y };
+		w = Math.max(b.w * v.zoom, 140);
+		h = 40;
+	} else if (target.node !== undefined) {
 		const n = graph.nodes.get(target.node);
 		if (!n) return;
 		const s = sizes[n.id];
@@ -2223,6 +2654,20 @@ function labelEditClose(commit) {
 	const label = ta.value.replace(/\s+$/, '');
 	ta.remove();
 	if (!commit) return;
+	if (target.sg !== undefined) {
+		const sg = graph.subgraphs.get(target.sg);
+		if (!sg || label === sg.title) return;
+		const r = subgraphTitleSetInSource(editor.value, sg.id, (label || sg.id).replace(/\n/g, ' '));
+		// a subgraph named by its title is renamed with it: its stored box follows
+		sourceApply(r.text, {
+			before: () => {
+				if (r.id === sg.id) return;
+				for (const m of [state.sgs, state.sgLabels]) if (m[sg.id]) { m[r.id] = m[sg.id]; delete m[sg.id]; }
+			},
+		});
+		if (graph.subgraphs.has(r.id)) { selSgs.add(r.id); selectionChanged(); }
+		return;
+	}
 	if (target.node !== undefined) {
 		const n = graph.nodes.get(target.node);
 		if (n && label !== n.label) sourceApply(setLabelInSource(editor.value, n.id, label || n.id));
@@ -2241,7 +2686,7 @@ function labelEditClose(commit) {
 const colorInputs = { fill: $('#cFill'), color: $('#cText') };
 
 function syncStylePanel() {
-	const first = [...selected][0];
+	const first = [...selected][0] ?? [...selSgs][0];
 	// the pickers show what is drawn; picks are mapped back to the stored light color
 	const st = styleThemed(first ? styleOf(first) : defaultStyle());
 	for (const k in colorInputs) {
@@ -2263,10 +2708,36 @@ function syncStylePanel() {
 	}
 	const shapes = new Set([...selected].filter((id) => graph.nodes.has(id)).map((id) => graph.nodes.get(id).shape));
 	for (const b of document.querySelectorAll('.shapebtn')) b.classList.toggle('on', shapes.size === 1 && shapes.has(b.dataset.shape));
+	// subgraph title: a toggle shows on when every selected subgraph has it
+	const sgs = [...selSgs].filter((id) => graph.subgraphs.has(id));
+	const all = (k, v) => sgs.length > 0 && sgs.every((id) => sgLabel(id)[k] === v);
+	for (const b of $('#sgHa').children) b.classList.toggle('on', all('ha', b.dataset.v));
+	for (const b of $('#sgVa').children) b.classList.toggle('on', all('va', b.dataset.v));
+	$('#sgBold').classList.toggle('on', all('b', 1));
 	$('#grpLine').hidden = !e;
 	$('#grpShape').hidden = !shapes.size;
-	$('#selToolbar').hidden = !e && !shapes.size;
+	$('#grpSgTitle').hidden = !sgs.length;
+	$('#selToolbar').hidden = !e && !shapes.size && !sgs.length;
 }
+
+// Subgraph title placement buttons: set ha or va on every selected subgraph
+function sgLabelButtons(parent, key, values, titles) {
+	values.forEach((v, i) => {
+		const b = document.createElement('button');
+		b.className = 'tbtn';
+		b.dataset.v = v;
+		b.textContent = titles[i];
+		b.title = `${titles[i]} subgraph title`;
+		b.addEventListener('click', () => layoutApply(() => { for (const id of selSgs) sgLabelPut(id, { [key]: v }); }));
+		parent.appendChild(b);
+	});
+}
+sgLabelButtons($('#sgHa'), 'ha', SG_HA, ['Left', 'Center', 'Right']);
+sgLabelButtons($('#sgVa'), 'va', SG_VA, ['Top', 'Middle', 'Bottom']);
+$('#sgBold').addEventListener('click', () => {
+	const bold = ![...selSgs].every((id) => sgLabel(id).b);
+	layoutApply(() => { for (const id of selSgs) sgLabelPut(id, { b: bold ? 1 : 0 }); });
+});
 
 $('#lineSmooth').addEventListener('change', (evt) => {
 	layoutApply(() => {
@@ -2374,9 +2845,10 @@ function edgeMarkersSet(end, code) {
 	if (e) edgeMarkersSet(end, (edgeLayout(e).a[end] + 1) % 4);
 }));
 
-// Write colors of the selected nodes to their style lines. changes: { fill, color }, null clears.
+// Write colors of the selected nodes and subgraphs to their style lines. changes: { fill, color },
+// null clears.
 function colorsSet(changes, merge = null) {
-	const ids = [...selected].filter((id) => graph.nodes.has(id));
+	const ids = [...[...selected].filter((id) => graph.nodes.has(id)), ...[...selSgs].filter((id) => graph.subgraphs.has(id))];
 	if (ids.length) sourceApply(stylesSetInSource(editor.value, ids, changes), { merge });
 }
 
@@ -2417,13 +2889,16 @@ $('#btnGrid').addEventListener('click', () => { state.showGrid = !state.showGrid
 
 $('#btnRelayout').addEventListener('click', () => {
 	undoPush();
-	// selected lines drop their grips; nodes are unpinned (all of them when nothing is selected)
+	// selected lines drop their grips; nodes are unpinned and subgraphs go back to fitting their
+	// members (a selected subgraph's nodes too; everything when nothing is selected)
 	for (const i of selEdges) {
 		const e = graph.edges[i];
 		edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...edgeLayout(e), g: null });
 	}
-	const ids = selected.size ? [...selected] : selEdges.size ? [] : Object.keys(state.pos);
-	for (const id of ids) delete state.pos[id];
+	const none = !selected.size && !selEdges.size && !selSgs.size;
+	const { nodes, sgs } = moveSet();
+	for (const id of none ? Object.keys(state.pos) : nodes) delete state.pos[id];
+	for (const id of none ? Object.keys(state.sgs) : sgs) delete state.sgs[id];
 	computePositions();
 	render();
 	updateStatus();
@@ -2490,10 +2965,9 @@ function cloneStyled(live) {
 
 // Build a standalone SVG of the chart, drawn in the given theme with no selection highlight
 function pngSvgBuild(dark, area, bg) {
-	const keepDark = state.dark, keepSel = new Set(selected), keepSelEdges = new Set(selEdges);
+	const keepDark = state.dark, keepSel = new Set(selected), keepSelEdges = new Set(selEdges), keepSelSgs = new Set(selSgs);
 	state.dark = dark;
-	selected.clear();
-	selEdges.clear();
+	selectionClear();
 	$('#canvasWrap').classList.toggle('dark', dark);
 	render();
 
@@ -2527,6 +3001,7 @@ function pngSvgBuild(dark, area, bg) {
 	state.dark = keepDark;
 	for (const id of keepSel) selected.add(id);
 	for (const i of keepSelEdges) selEdges.add(i);
+	for (const id of keepSelSgs) selSgs.add(id);
 	$('#canvasWrap').classList.toggle('dark', keepDark);
 	render();
 	return { svg: new XMLSerializer().serializeToString(out), w, h };
