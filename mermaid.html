@@ -72,6 +72,7 @@ button.shapebtn.on, button.iconbtn.on, button.tbtn.on { background: var(--accent
 .grip { fill: #fff; stroke: var(--accent); stroke-width: 1px; visibility: hidden; cursor: crosshair; }
 .node:hover .grip, #canvas.linking .grip { visibility: visible; }
 .ehandle { fill: var(--accent); stroke: #fff; stroke-width: 1.5px; cursor: move; }
+.cphandle { fill: #fff; stroke: var(--accent); stroke-width: 2px; cursor: move; }
 .lpreview { fill: none; stroke: var(--accent); stroke-width: 2px; stroke-dasharray: 5 4; pointer-events: none; }
 .grip-hl { fill: var(--accent); pointer-events: none; }
 .grip-hl-text { fill: var(--accent); font: 11px system-ui, sans-serif; pointer-events: none; }
@@ -184,7 +185,7 @@ footer .err { color: #ff7b72; }
 					<button id="arrStart" title="Marker at the start of the selected lines; click to cycle: none, arrow, dot, cross">Start —</button>
 					<button id="arrEnd" title="Marker at the end of the selected lines; click to cycle: none, arrow, dot, cross">End —</button>
 				</span>
-				<label title="Draw the selected lines as smooth curves instead of straight lines (only lines attached to grips curve)"><input type="checkbox" id="lineSmooth"> Smooth</label>
+				<label title="Draw the selected lines as smooth curves instead of straight lines (only lines attached to grips or with control points curve). Ctrl+click a line to add a control point"><input type="checkbox" id="lineSmooth"> Smooth</label>
 			</span>
 		</div>
 		<svg id="canvas" xmlns="http://www.w3.org/2000/svg">
@@ -292,7 +293,8 @@ const SHAPES = [
 // survive edits to labels, shapes and edges, and are kept for ids that temporarily disappear while
 // typing. Node colors live in the mermaid text as `style <id> fill:…,color:…` lines.
 // edges: non-default line data by edge key "from>to#k" (k-th edge from->to in the text):
-// { g: [fromGrip, toGrip] (null = automatic end point), a: [startArrow, endArrow] (0/1) }.
+// { g: [fromGrip, toGrip] (null = automatic end point), a: [startArrow, endArrow] (0/1),
+// p: [[x, y], …] control points the line passes through, in world coordinates }.
 // sgs: user-sized subgraph boxes by subgraph id, { x, y, w, h } (top-left corner). A subgraph box
 // always fits its members; a stored box only makes it larger.
 // sgLabels: non-default subgraph title placement by subgraph id, { ha, va, b }: ha 'left' | 'right'
@@ -532,7 +534,7 @@ function parseMermaid(src) {
 				catch (e) { g.errors.push(`line ${i + 1}: bad @node JSON`); }
 				return;
 			}
-			// %% @edge from to {"g":[fromGrip, toGrip], "a":[startMarker, endMarker], "s":1}, all optional
+			// %% @edge from to {"g":[fromGrip, toGrip], "a":[startMarker, endMarker], "s":1, "p":[[x,y],…]}, all optional
 			m = /^%%\s*@edge\s+([\p{L}\p{N}_]+)\s+([\p{L}\p{N}_]+)\s+(\{.*\})\s*$/u.exec(t);
 			if (m) {
 				try {
@@ -541,12 +543,12 @@ function parseMermaid(src) {
 					const mark = (v) => (Number.isInteger(v) && v >= 0 && v <= 3 ? v : null);
 					const a = Array.isArray(o.a) && mark(o.a[0]) !== null && mark(o.a[1]) !== null ? [o.a[0], o.a[1]] : null;
 					g.layoutEdges.push({ from: m[1], to: m[2], g: Array.isArray(o.g) ? [grip(o.g[0]), grip(o.g[1])] : [null, null],
-						a, s: o.s ? 1 : 0 });
+						a, s: o.s ? 1 : 0, p: edgePointsParse(o.p) });
 					sig.push(t);
 				} catch (e) { g.errors.push(`line ${i + 1}: bad @edge JSON`); }
 				return;
 			}
-			if (/^%%\s*@edge\b/.test(t)) { g.errors.push(`line ${i + 1}: bad @edge, expected '%% @edge a b {"g":[0,4],"a":[0,1],"s":1}'`); return; }
+			if (/^%%\s*@edge\b/.test(t)) { g.errors.push(`line ${i + 1}: bad @edge, expected '%% @edge a b {"g":[0,4],"a":[0,1],"s":1,"p":[[x,y]]}'`); return; }
 			m = /^%%\s*@subgraph\s+(.+?)\s+(\{.*\})\s*$/.exec(t);
 			if (m) {
 				try { g.layoutSgs.push({ id: m[1], ...JSON.parse(m[2]) }); sig.push(t); }
@@ -1508,18 +1510,25 @@ function edgeArrowsDefault(e) {
 	return [CODE_MARK.indexOf(e.tail), CODE_MARK.indexOf(e.head)];
 }
 
+// Control points from @edge JSON: [[x, y], …] with finite numbers, anything else dropped
+function edgePointsParse(v) {
+	if (!Array.isArray(v)) return [];
+	return v.filter((q) => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)).map(([x, y]) => [x, y]);
+}
+
 // Line data of edge e with defaults filled in. s: 0 straight (mermaid's look), 1 smooth curve.
 function edgeLayout(e) {
 	const l = state.edges[e.key] || {};
-	return { g: l.g || [null, null], a: l.a || edgeArrowsDefault(e), s: l.s || 0 };
+	return { g: l.g || [null, null], a: l.a || edgeArrowsDefault(e), s: l.s || 0, p: l.p || [] };
 }
 
 // Store line data for an edge key, keeping only what differs from the defaults
-function edgeLayoutPut(key, defA, { g, a, s }) {
+function edgeLayoutPut(key, defA, { g, a, s, p }) {
 	const out = {};
 	if (g && (g[0] != null || g[1] != null)) out.g = [g[0] ?? null, g[1] ?? null];
 	if (a && (a[0] !== defA[0] || a[1] !== defA[1])) out.a = [a[0], a[1]];
 	if (s) out.s = 1;
+	if (p && p.length) out.p = p.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
 	if (Object.keys(out).length) state.edges[key] = out; else delete state.edges[key];
 }
 
@@ -1568,7 +1577,15 @@ function drawEdges(parent) {
 			if (ga) gb = gripWorld(e.to, (lay.g[0] + 4) % cnt); else ga = gripWorld(e.from, (lay.g[1] + cnt - 4) % cnt);
 		}
 		let d, lx, ly, p0, p1;
-		if (ga || gb) {
+		const pts = lay.p.map(([x, y]) => ({ x, y }));
+		if (pts.length) {
+			// through the control points: an automatic end aims at its nearest control point
+			p0 = ga || boundary(e.from, pts[0].x, pts[0].y);
+			p1 = gb || boundary(e.to, pts[pts.length - 1].x, pts[pts.length - 1].y);
+			const all = [p0, ...pts, p1];
+			d = lay.s ? splinePath(all, ga, gb) : 'M' + all.map((q) => `${q.x},${q.y}`).join(' L');
+			({ x: lx, y: ly } = polylineMid(all));
+		} else if (ga || gb) {
 			// an automatic end sits on the outline, aimed at the other end
 			p0 = ga || boundary(e.from, gb.x, gb.y);
 			p1 = gb || boundary(e.to, ga.x, ga.y);
@@ -1623,7 +1640,7 @@ function drawEdges(parent) {
 		if (e.stmt.ok) el('path', { class: 'ehit', ...hit, d }, parent);
 		edgeMid[i] = { x: lx, y: ly };
 		edgeEnds[i] = { p0, p1 };
-		if (sel && e.stmt.ok) handles.push({ i, p0, p1 });
+		if (sel && e.stmt.ok) handles.push({ i, p0, p1, pts });
 		if (e.label && !e.invisible) {
 			const w = textWidth(e.label) + 10, h = e.label.split('\n').length * LINE_H + 4;
 			el('rect', { x: lx - w / 2, y: ly - h / 2, width: w, height: h, class: 'elabel-bg' + (sel ? ' sel' : ''), rx: 3, ...hit }, labels);
@@ -1632,6 +1649,60 @@ function drawEdges(parent) {
 	});
 	parent.appendChild(labels);
 	return handles;
+}
+
+// Smooth path through the points (Catmull-Rom as cubic Béziers). An end on a grip leaves along
+// the grip's outward normal; an automatic end aims at its neighbor.
+function splinePath(all, ga, gb) {
+	const n = all.length - 1;
+	const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+	const tan = all.map((q, k) => {
+		if (k === 0) {
+			const len = dist(q, all[1]);
+			return ga ? { x: ga.nx * len, y: ga.ny * len } : { x: all[1].x - q.x, y: all[1].y - q.y };
+		}
+		if (k === n) {
+			const len = dist(all[n - 1], q);
+			return gb ? { x: -gb.nx * len, y: -gb.ny * len } : { x: q.x - all[n - 1].x, y: q.y - all[n - 1].y };
+		}
+		return { x: (all[k + 1].x - all[k - 1].x) / 2, y: (all[k + 1].y - all[k - 1].y) / 2 };
+	});
+	let d = `M${all[0].x},${all[0].y}`;
+	for (let k = 0; k < n; k++) {
+		const a = all[k], b = all[k + 1], ta = tan[k], tb = tan[k + 1];
+		d += ` C${a.x + ta.x / 3},${a.y + ta.y / 3} ${b.x - tb.x / 3},${b.y - tb.y / 3} ${b.x},${b.y}`;
+	}
+	return d;
+}
+
+// Point halfway along the polyline through pts
+function polylineMid(pts) {
+	const seg = pts.slice(1).map((q, k) => Math.hypot(q.x - pts[k].x, q.y - pts[k].y));
+	let half = seg.reduce((a, b) => a + b, 0) / 2;
+	for (let k = 0; k < seg.length; k++) {
+		if (half <= seg[k] || k === seg.length - 1) {
+			const t = seg[k] ? Math.min(1, half / seg[k]) : 0;
+			return { x: pts[k].x + (pts[k + 1].x - pts[k].x) * t, y: pts[k].y + (pts[k + 1].y - pts[k].y) * t };
+		}
+		half -= seg[k];
+	}
+	return { ...pts[0] };
+}
+
+// Index at which a control point at world point w goes into edge i's points: after the segment
+// of the line (end, control points, end) nearest to w
+function edgePointInsertIndex(i, w) {
+	const lay = edgeLayout(graph.edges[i]);
+	const all = [edgeEnds[i].p0, ...lay.p.map(([x, y]) => ({ x, y })), edgeEnds[i].p1];
+	let best = 0, bestD = Infinity;
+	for (let k = 0; k < all.length - 1; k++) {
+		const a = all[k], b = all[k + 1];
+		const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+		const t = Math.max(0, Math.min(1, ((w.x - a.x) * dx + (w.y - a.y) * dy) / l2));
+		const dd = Math.hypot(a.x + dx * t - w.x, a.y + dy * t - w.y);
+		if (dd < bestD) { bestD = dd; best = k; }
+	}
+	return best;
 }
 
 const SG_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -1672,8 +1743,12 @@ function render() {
 	}
 	// end handles of selected lines, above the nodes so they can be grabbed on the outline
 	const handleLayer = el('g', {}, viewport);
-	for (const { i, p0, p1 } of handles) {
+	for (const { i, p0, p1, pts } of handles) {
 		[p0, p1].forEach((p, end) => el('circle', { class: 'ehandle', cx: p.x, cy: p.y, r: 5, 'data-edge': i, 'data-end': end }, handleLayer));
+		pts.forEach((p, k) => {
+			const c = el('circle', { class: 'cphandle', cx: p.x, cy: p.y, r: 5, 'data-edge': i, 'data-cp': k }, handleLayer);
+			el('title', {}, c).textContent = 'Control point: drag to move, ctrl+click to remove';
+		});
 	}
 	// resize handles of a single selected subgraph: corners and edge midpoints
 	if (selSgs.size === 1) {
@@ -2063,6 +2138,14 @@ svg.addEventListener('pointerdown', (evt) => {
 		subgraphResizeStart(evt, sh.getAttribute('data-sgid'), sh.getAttribute('data-sgh'));
 		return;
 	}
+	// control point of a selected line: drag to move, ctrl+click to remove
+	const cp = evt.target.closest('[data-cp]');
+	if (cp) {
+		const i = +cp.getAttribute('data-edge'), k = +cp.getAttribute('data-cp');
+		if (evt.ctrlKey || evt.metaKey) { edgePointRemove(i, k); return; }
+		drag = { kind: 'cpoint', i, k, w0: toWorld(evt), moved: false, snap: snapshot() };
+		return;
+	}
 	// end handle of a selected line: drag it to another grip
 	const hd = evt.target.closest('[data-end]');
 	if (hd) {
@@ -2095,6 +2178,11 @@ svg.addEventListener('pointerdown', (evt) => {
 	const eg = evt.target.closest('[data-edge]');
 	if (eg) {
 		const i = +eg.getAttribute('data-edge');
+		// ctrl+click on a line: insert a control point there and start dragging it
+		if ((evt.ctrlKey || evt.metaKey) && graph.edges[i].stmt.ok && edgeEnds[i]) {
+			edgePointInsert(evt, i);
+			return;
+		}
 		if (evt.shiftKey) {
 			if (selEdges.has(i)) selEdges.delete(i); else selEdges.add(i);
 		} else {
@@ -2145,9 +2233,15 @@ function moveDragStart(evt, grab) {
 	}
 	// snapping aligns the grabbed node's center or the grabbed subgraph's corner to the grid
 	const a = grab.sg !== undefined ? sgBoxes[grab.sg] : positions[grab.node];
+	// control points of lines with both ends moving go along
+	const cpStart = {};
+	for (const e of graph.edges) {
+		const l = state.edges[e.key];
+		if (l && l.p && nodes.has(e.from) && nodes.has(e.to)) cpStart[e.key] = l.p.map((q) => [...q]);
+	}
 	// the snapshot becomes an undo step only if the drag moves something
 	return { kind: 'node', id: grab.node ?? null, sg: grab.sg ?? null, anchor: { x: a.x, y: a.y }, w0: toWorld(evt),
-		start, sgStart, moved: false, shift: evt.shiftKey, snap: snapshot() };
+		start, sgStart, cpStart, moved: false, shift: evt.shiftKey, snap: snapshot() };
 }
 
 // Start resizing subgraph id by its handle h ('n', 'se', …)
@@ -2175,6 +2269,17 @@ svg.addEventListener('pointermove', (evt) => {
 			positions[id] = { ...p };
 		}
 		for (const id in drag.sgStart) state.sgs[id] = { ...drag.sgStart[id], x: drag.sgStart[id].x + sdx, y: drag.sgStart[id].y + sdy };
+		for (const key in drag.cpStart) state.edges[key] = { ...state.edges[key], p: drag.cpStart[key].map(([x, y]) => [x + sdx, y + sdy]) };
+		render();
+	} else if (drag.kind === 'cpoint') {
+		const w = toWorld(evt);
+		if (!drag.moved && Math.hypot(w.x - drag.w0.x, w.y - drag.w0.y) * state.view.zoom < 3) return;
+		drag.moved = true;
+		const e = graph.edges[drag.i], lay = edgeLayout(e);
+		const sn = (v) => ($('#snap').checked ? Math.round(v / 10) * 10 : v);
+		const p = lay.p.map((q) => [...q]);
+		p[drag.k] = [sn(w.x), sn(w.y)];
+		edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...lay, p });
 		render();
 	} else if (drag.kind === 'sgresize') {
 		const w = toWorld(evt);
@@ -2310,6 +2415,29 @@ function edgeEndAttach(i, end, target) {
 	edgeSelectKey(key);
 }
 
+// Insert a control point into edge i at the pointer, select the edge and start dragging the point
+function edgePointInsert(evt, i) {
+	const e = graph.edges[i], lay = edgeLayout(e), w = toWorld(evt);
+	const snap = snapshot();
+	const k = edgePointInsertIndex(i, w);
+	const p = lay.p.map((q) => [...q]);
+	p.splice(k, 0, [w.x, w.y]);
+	edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...lay, p });
+	selectionClear();
+	selEdges.add(i);
+	drag = { kind: 'cpoint', i, k, w0: w, moved: false, inserted: true, snap };
+	selectionChanged();
+}
+
+// Remove control point k of edge i
+function edgePointRemove(i, k) {
+	const e = graph.edges[i], lay = edgeLayout(e);
+	undoPush();
+	edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...lay, p: lay.p.filter((_, j) => j !== k) });
+	selectionChanged();
+	save();
+}
+
 // New node at world point w with the first free id n1, n2, …, selected and its label open for
 // typing. With sg it is added inside that subgraph.
 function nodeCreate(w, sg = null) {
@@ -2329,7 +2457,7 @@ function nodeCreate(w, sg = null) {
 function endDrag() {
 	if (!drag) return;
 	if (drag.kind === 'link') { linkDragEnd(); return; }
-	if ((drag.kind === 'node' || drag.kind === 'sgresize') && drag.moved) undoPushSnap(drag.snap);
+	if ((drag.kind === 'node' || drag.kind === 'sgresize' || drag.kind === 'cpoint') && (drag.moved || drag.inserted)) undoPushSnap(drag.snap);
 	if ((drag.kind === 'node' || drag.kind === 'edge') && !drag.moved && !drag.shift) {
 		// plain click on an item in a group selection: select just that item
 		const sg = drag.kind === 'node' ? drag.sg : null;
@@ -2459,6 +2587,10 @@ document.addEventListener('keydown', (evt) => {
 			subgraphDescend(id, inside, new Set());
 			const b = state.sgs[id] || (!inside.size && sgBoxes[id]);
 			if (b) state.sgs[id] = { ...b, x: b.x + dx * step, y: b.y + dy * step };
+		}
+		for (const e of graph.edges) {
+			const l = state.edges[e.key];
+			if (l && l.p && nodes.has(e.from) && nodes.has(e.to)) state.edges[e.key] = { ...l, p: l.p.map(([x, y]) => [x + dx * step, y + dy * step]) };
 		}
 		render();
 		save();
@@ -2925,7 +3057,7 @@ $('#btnRelayout').addEventListener('click', () => {
 	// members (a selected subgraph's nodes too; everything when nothing is selected)
 	for (const i of selEdges) {
 		const e = graph.edges[i];
-		edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...edgeLayout(e), g: null });
+		edgeLayoutPut(e.key, edgeArrowsDefault(e), { ...edgeLayout(e), g: null, p: null });
 	}
 	const none = !selected.size && !selEdges.size && !selSgs.size;
 	const { nodes, sgs } = moveSet();
